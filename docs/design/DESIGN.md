@@ -25,7 +25,7 @@ Properties it must have:
 - **Mature on formats.** Parquet read/write covers what Polars currently misses (gaps catalogued as we hit them).
 - **Boring where it matters.** Full-load only. No streaming. No DAG orchestrator. No web UI.
 - **Incremental loads in later releases**
-- **Picks specific columns or excludes ones in later releases**
+- **Picks specific columns in later releases**
 
 Explicit non-goals:
 
@@ -96,13 +96,12 @@ Source accepts `table=` OR `query=` (mutually exclusive):
 
 ```python
 PostgresSource(dsn="...", query="SELECT id, total FROM orders WHERE region = 'EU'")
-PostgresSource(dsn="...", table="public.orders", skip_columns=["legacy_blob"])
+PostgresSource(dsn="...", table="public.orders", columns=["id", "total"])
 ```
 
-**Schema direction — source-owned, destination-validated.** Source schema is ground truth: connectors infer it natively (PG `information_schema`, Parquet file metadata, Arrow batch schema, …) and preserve it end-to-end. Destination validates the inferred schema against its accepted type set and fails loudly on incompatibility, naming the column and both types. Arrow is internal, never spelled in Python.
+**Schema direction — source-owned, destination-validated.** Source schema is ground truth: connectors infer it natively (PG `RowDescription`, Parquet file metadata, Arrow batch schema, …) and preserve it end-to-end. Destination validates every column of the inferred schema at once against its accepted type set and fails loudly before writing rows, listing all incompatible columns and their types. Arrow is internal, never spelled in Python.
 
-There is no user-facing schema knob and none is designed. A column whose type the destination
-cannot take is dropped with `skip_columns=` on the source.
+There is no user-facing schema knob and none is designed. Exclude a column the destination cannot take with `columns=` on the source, or cast it explicitly in `query=`.
 
 `.run()` returns a `RunReport`:
 
@@ -152,7 +151,7 @@ conflicts). The directory has no extension, so format is never inferred from it.
 format is only meaningful once a second codec exists; until then it is a branch with one
 outcome.
 
-Byte-copy short-circuit (won't do): even when source and destination resolve to the same format, the engine always decodes through Arrow. Skipping the decode would bypass schema validation and coercion reporting, and the perf win does not justify a second code path.
+Byte-copy short-circuit (won't do): even when source and destination resolve to the same format, the engine always decodes through Arrow. Skipping the decode would bypass schema validation, and the perf win does not justify a second code path.
 
 ```python
 from transferred import FilesDestination, S3Destination
@@ -173,9 +172,9 @@ S3Destination(bucket="dwh", key="orders/")       # cloud, same defaults
 +----------+                        +-------------+
      |                                     ^
      v                                     |
- source schema  --------------------->  validate against its
-   (inferred)                           accepted types, then
-                                        coerce (Tier 1/2/3)
+ source schema  --------------------->  CanonicalSchema:
+   (inferred)                           validate all columns,
+                                        normalize Arrow layout
 ```
 
 - Single Rust process. `transferred` Python module is a PyO3 extension.
@@ -183,17 +182,13 @@ S3Destination(bucket="dwh", key="orders/")       # cloud, same defaults
 - `Destination` trait: `write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport>`. Both traits are single-shot — consuming `Box<Self>` makes that a type error rather than a runtime one. Single-file destinations serialize partitions; partition-aware destinations (e.g., partitioned Parquet directory, BQ multi-stream) run them concurrently.
 - Async end-to-end: native async I/O via `AsyncArrowWriter` and `ParquetRecordBatchStream`. No `spawn_blocking`, no internal mpsc channels.
 - Backpressure happens naturally — `.next().await` on the source stream blocks until the writer is ready.
-- Schema resolution happens once, before partitions are produced.
 
 **Schema resolution flow.** Source-owned; destination validates. Arrow is internal.
 
-1. Source produces its inferred Arrow schema natively.
-2. Destination validates each column against its accepted type set. Plan-time fail (`SchemaError`) only when the type is fundamentally incompatible and no Arrow cast kernel exists at all. Width and precision mismatches that _might_ fit are left to step 4.
-3. If a destination already exists (file, table), its schema is compared against the source's. Incompatibility → `SchemaError`, naming the column and both types.
-4. Source emits batches; the engine coerces each batch per column (Tier 1 auto, Tier 2 warn, Tier 3 fail). Arrow `cast` uses `safe=true`; the first overflow row aborts the run. Atomic destinations guarantee no half-written state on failure.
-5. Destination writes the batches, mapping to its native representation.
-
-Step 2 is the destination's, so `Destination` grows a schema-validation method next to `write_partitions`.
+1. Source produces batches whose Arrow schema comes from `transferred-core`'s `ColumnType::field` (or passes external Arrow through from Parquet/DataFrames). All columns are nullable.
+2. Typed destinations parse the first batch's schema through `CanonicalSchema`, checking every column before writing rows. All incompatible columns are reported together in one error.
+3. Non-canonical physical Arrow layouts from external inputs (`Utf8View`, `LargeUtf8`, `BinaryView`, `LargeBinary`, untagged `FixedSizeBinary`, `UInt8..UInt64`, `Float16`, `Dictionary`, `RunEndEncoded`, `Second`/`Millisecond` timestamps) are cast per batch to their lossless `ColumnType` counterpart (`CastOptions { safe: false }`, so an unrepresentable value errors rather than turning `NULL`). Already-canonical batches pass through untouched.
+4. Destination loads into staging and swaps atomically, replacing any existing target outright. An out-of-range row value aborts the load and rolls staging back; no half-written state survives.
 
 ### Memory model
 
@@ -241,7 +236,7 @@ Fast path for callers who already have Arrow: pass the DataFrame itself, which s
 - **Atomic loads.** Each backend uses its own native atomic primitive.
     - BQ: Storage Write API in `pending` mode against a staging table named per load, then `CREATE OR REPLACE TABLE target AS SELECT * FROM staging`, then `DROP TABLE staging`. That one statement is where atomicity comes from. It is a query rather than the cheaper copy job because rows the Storage Write API has just committed sit in [write-optimized storage](https://docs.cloud.google.com/bigquery/docs/write-api-rest), which a copy job does not read — it returns zero rows, a clone the same, and a rename is refused with `has streaming data`. Flushing takes minutes, up to 90 in rare cases, and cannot be asked for. A `SELECT` is the only reader that sees them, so a load pays for one scan of what it wrote and the target is recreated — labels, description and table-level IAM do not survive. Staging carries a timestamp because a table created under a just-dropped name stays invisible to the Storage Write API, which refuses the write stream with `NotFound`. It is created through `tables.insert` with a typed field list rather than DDL, which is where `partition_by`/`cluster_by` land too, so the only SQL a load builds is the swap and the drop. Schema enforcement is server-side: AppendRows rejects a batch whose Arrow field does not match the column, naming both. No GCS staging, no Parquet encoding, no `staging_bucket` knob on the public API.
     - Postgres: staging table built from the source-derived schema, `COPY ... FROM STDIN`, then `BEGIN; DROP target; RENAME staging; COMMIT;` under transactional DDL. The swap runs through `Client::transaction()`, whose `Drop` rolls back — otherwise a failed statement strands the session in an aborted transaction and silently swallows staging cleanup. No client-side schema compare: source schema wins and the target is replaced outright, so there is nothing to compare against. Indexes, grants and ownership are not preserved.
-      Transfers never leave the destination half-written. `mode="append"` and `mode="upsert"` are out of scope while the project is in initial development. `on_schema_change="replace"` to opt into destructive schema replacement is a deferred kwarg.
+      Transfers never leave the destination half-written. `mode="append"` and `mode="upsert"` are out of scope while the project is in initial development.
 - **Source filter surface.** `table=` and `query=` bound the extract. No partial filter DSL on top — keeps the API one knob wide.
 - **Errors.** Every failure surfaces as a `TransferredError` subclass, whichever connector raised it.
 - **Credentials.** All GCP auth delegates to `google-cloud-auth`: Application Default Credentials, `GOOGLE_APPLICATION_CREDENTIALS` service-account JSON, gcloud user creds, workload identity. Postgres uses standard DSN-embedded creds or libpq env vars.
@@ -256,96 +251,66 @@ See [INCREMENTAL.md](INCREMENTAL.md)
 
 ### Type mapping
 
-Arrow is the internal lingua franca and the only vocabulary the mapping speaks; no type name is spelled in the Python API. Cross-destination consistency is not a goal either — `STRING` in BQ, `text` in PG and `Utf8` in Arrow are independent vocabularies.
+Arrow (`RecordBatch`) is the internal transport; no Arrow type name is spelled in the Python API. Cross-destination type identity is not a goal either — `STRING` in BQ, `text` in PG and `Utf8` in Arrow remain independent vocabularies.
 
-Arrow covers most primitives directly. The tricky types — geometry, JSON, UUID, ranges, intervals, vendor-specific — are meant to go through a registry rather than ad-hoc per-connector code. **That registry is deferred and does not exist yet.** The Arrow schema is the entire contract between a source and a destination, and each destination pattern-matches `(DataType, extension name)` for itself:
+`transferred-core::types` defines one closed, flat `ColumnType` enum covering every logical type `transferred` models: `Bool`, `Int(IntWidth)`, `Float(FloatWidth)`, `Decimal(Decimal)`, `Utf8`, `Binary`, `Date`, `Timestamp(TimeZone)`, `Interval`, `Json`, `Uuid`, `Geo(Geo)`, `Range(RangeElement)`, and `Opaque(Opaque)`. Variants are added only when a connector ships them.
 
-| Arrow representation       | Files (Parquet)           | Postgres                                                                |
-| -------------------------- | ------------------------- | ----------------------------------------------------------------------- |
-| Native types               | written as-is             | mapped by `arrow_to_pg`                                                 |
-| `arrow.uuid`, `arrow.json` | metadata written verbatim | `uuid`, `json`                                                          |
-| `geoarrow.wkb`             | metadata written verbatim | `geometry`/`geography`, with the SRID when the CRS is an authority code |
-| `arrow.opaque`             | metadata written verbatim | `bytea`, type name dropped                                              |
-| Anything else              | written as-is             | refused, naming the Arrow type                                          |
+- **Sources** build fields via `ColumnType::field(name)` (always nullable) and pack structured extensions through core helpers (`Range`, `Geo`, `Opaque`). Arrow-speaking sources (BQ Storage Read) validate pass-through columns with `ColumnType` and wrap semantic ones (`JSON`, `GEOGRAPHY`, `RANGE`).
+- **Format destinations** (`FilesDestination` with Parquet) hand `RecordBatch`es straight to the writer, preserving layouts and extension metadata verbatim.
+- **Typed destinations** (`PostgresDestination`, `BigQueryDestination`) parse schemas through `CanonicalSchema` and `match` `ColumnType` without `_ =>` (`clippy::wildcard_enum_match_arm`). Every variant is explicitly mapped, consciously demoted to its storage type (`Opaque` → bytes; integer/decimal `Range` → 5-field `Struct` where native `RANGE` is absent), or explicitly refused.
+- **Unknown Arrow extensions** on external Parquet/DataFrame inputs emit a `WARN` and classify by their underlying storage `DataType` instead of failing the load.
+- **No lossy runtime coercion or `NULL` substitution.** Unsupported types fail at schema check (all offending columns listed together); out-of-range values fail on the offending row and roll back staging.
 
-Parquet interprets none of it — the schema goes straight to the writer, so every extension and every CRS spelling survives untouched. Postgres is the only destination that reads the tags, which is why the registry waits for a second reader rather than being built for one.
+**Extension types owned by `transferred-core`:**
 
-`DataType::Binary` carries three meanings — plain bytes, `arrow.opaque`, `geoarrow.wkb` — separated only by the extension name. A destination that forgets to check it writes a wrong column type silently, so each destination resolves all three in one place (`arrow_to_pg::ToPgColumn`), never split between the encoder and the DDL.
+| `ColumnType`          | Arrow storage + extension                                                 | Notes                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `Json`                | `Utf8` + `arrow.json`                                                     | Canonical extension.                                                                                                            |
+| `Uuid`                | `FixedSizeBinary(16)` + `arrow.uuid`                                      | Canonical extension, RFC 4122 big-endian bytes.                                                                                 |
+| `Geo(Geo)`            | `Binary` + `geoarrow.wkb`                                                 | Community extension. WKB/EWKB bytes; planar vs spherical edges and optional `EPSG:<code>` authority CRS.                        |
+| `Range(RangeElement)` | `Struct{lower, upper, lower_inc, upper_inc, empty}` + `transferred.range` | Private extension over `Int32`, `Int64`, `Decimal(Decimal)`, `Date`, `Timestamp(TimeZone)`. Core owns builders and `RangeArray`. |
+| `Opaque(Opaque)`      | `Binary` + `arrow.opaque`                                                 | Canonical extension (`{type_name, vendor_name}`) + `WARN` for unmapped source types. Destinations write bytes or fail.          |
 
-**Lookup order for any source-native type:**
+**Concrete coverage (Postgres source):**
 
-1. Native Arrow type if one matches (`int4` → `Int32`, `numeric(p,s)` → `Decimal128(p,s)`, `interval` → `Interval(MonthDayNano)`, `timestamptz` → `Timestamp(Microsecond, "UTC")`, …).
-2. Canonical Arrow extension if one exists (`uuid` → `arrow.uuid`, `json`/`jsonb` → `arrow.json`).
-3. Community extension we trust (PostGIS `geometry`/`geography` → `geoarrow.wkb` with CRS metadata).
-4. Private `transferred.*` extension over the most structured storage type that loses nothing (Postgres ranges → `transferred.pg_range` over a `Struct{lower, upper, lower_inc, upper_inc, empty}`).
-5. `arrow.opaque` as last resort, carrying raw bytes. Destinations that can't decode it refuse, loudly.
-
-Once the registry exists, a destination declares per extension whether it maps natively, needs a
-fallback (expand a range into columns, flatten a struct, serialize to text) or refuses.
-
-**Coercion safety tiers.** Not every coercion is equally safe. The runtime classifies each and picks a default:
-
-| Tier             | What it covers                                                                                                                                                         | Default    | Reporting            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------- |
-| Safe (lossless)  | Range → expand. JSON → `arrow.json`. UUID → `arrow.uuid`. Standard primitive widening. `geography(_, 4326)` → BQ `GEOGRAPHY`.                                          | Auto-apply | INFO, in run summary |
-| Lossy structural | Unknown type → `arrow.opaque` (bytes). Composite → struct flatten. Hstore → JSON. `geometry(_, 4326)` no Z/M → BQ `GEOGRAPHY` (planar→geodesic edge reinterpretation). | Auto-apply | WARN, in run summary |
-| Lossy semantic   | CRS reprojection. `ST_MakeValid`. Z/M drop. Decimal truncation. tz coercion.                                                                                           | **Fail**   | ERROR, stops the run |
-
-Tier defaults are not overridable; per-column control arrives with the deferred type registry. Lossy-semantic coercions are not implemented at all, so the run fails on the offending column — drop it with `skip_columns=` on the source.
-
-**Run-summary contract.** Every coercion applied is recorded in `RunReport.coercions` and rendered in the end-of-run summary. Logs alone get ignored; the summary is where surprises become visible.
-
-```
-Coercions applied (3):
-  [INFO] valid   tsrange → valid_lower, valid_upper, valid_lower_inc, valid_upper_inc, valid_empty
-  [INFO] payload jsonb   → arrow.json
-  [WARN] meta    address_t (composite) → STRUCT, field order preserved
-```
-
-Never silently coerce to `TEXT` or `BYTES` without a summary entry — that is the dlt failure mode and it produces broken pipelines that look green.
-
-**Concrete coverage targets:**
-
-| Source type (Postgres)           | Arrow representation                                                         | Notes                                                                                                                                    |
-| -------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `int2`/`int4`/`int8`             | `Int16`/`Int32`/`Int64`                                                      | Native.                                                                                                                                  |
-| `numeric(p,s)`                   | `Decimal128(p,s)`                                                            | Native. Bare `numeric` → `Decimal128(38, 9)` (BQ `NUMERIC`) + WARN                                                                       |
-| `text`/`varchar`                 | `Utf8`                                                                       | Native.                                                                                                                                  |
-| `bytea`                          | `Binary`                                                                     | Native.                                                                                                                                  |
-| `bool`                           | `Boolean`                                                                    | Native.                                                                                                                                  |
-| `date`                           | `Date32`                                                                     | Native.                                                                                                                                  |
-| `timestamp`/`timestamptz`        | `Timestamp(Microsecond, tz)`                                                 | Native. `tz=None` for `timestamp`.                                                                                                       |
-| `interval`                       | `Interval(MonthDayNano)`                                                     | Native, exact match.                                                                                                                     |
-| `uuid`                           | `FixedSizeBinary(16)` + `arrow.uuid`                                         | Canonical extension.                                                                                                                     |
-| `json`/`jsonb`                   | `Utf8` + `arrow.json`                                                        | Canonical extension.                                                                                                                     |
-| `enum`, `citext`                 | `Utf8`                                                                       | Native. The wire form already is the text; the variant set and case-folding are not carried.                                             |
-| `geometry`/`geography` (PostGIS) | `Binary` + `geoarrow.wkb` + CRS                                              | Community extension. EWKB passed through; column CRS from typmod.                                                                        |
-| `tsrange`/`int4range`/...        | `Struct{lower, upper, lower_inc, upper_inc, empty}` + `transferred.pg_range` | Private extension. Bounds null when infinite; `empty` is a tag bit no pair of bounds can express. Destination fallback = expand (0.2.0). |
-| `hstore`, `ltree`, composites    | `arrow.opaque` initially                                                     | Later promotion to structured forms.                                                                                                     |
+| Source type (Postgres)           | `ColumnType` / Arrow representation                                   | Notes                                                                                |
+| -------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `bool`                           | `Bool` (`Boolean`)                                                    | Native.                                                                              |
+| `int2`/`int4`/`int8`             | `Int(Bits16/Bits32/Bits64)` (`Int16`/`Int32`/`Int64`)                 | Native. Incoming `Bits8` widens to `int2` on PG write.                               |
+| `float4`/`float8`                | `Float(Bits32/Bits64)` (`Float32`/`Float64`)                          | Native.                                                                              |
+| `numeric(p,s)`                   | `Decimal::Bits128 { precision, scale }` (`Decimal128(p,s)`)           | Native. Bare `numeric` → `(38, 9)` (BQ `NUMERIC`) + `WARN`.                          |
+| `text`/`varchar`/`enum`/`citext` | `Utf8`                                                                | Native. Enum variant set and `citext` case-folding are not carried.                  |
+| `bytea`                          | `Binary`                                                              | Native.                                                                              |
+| `date`                           | `Date` (`Date32`)                                                     | Native.                                                                              |
+| `timestamp`/`timestamptz`        | `Timestamp(Naive/Utc)` (`Timestamp(Microsecond, None / Some("UTC"))`) | Native.                                                                              |
+| `interval`                       | `Interval` (`Interval(MonthDayNano)`)                                 | Native, exact match.                                                                 |
+| `uuid`                           | `Uuid` (`FixedSizeBinary(16)` + `arrow.uuid`)                         | Canonical extension.                                                                 |
+| `json`/`jsonb`                   | `Json` (`Utf8` + `arrow.json`)                                        | Canonical extension.                                                                 |
+| `geometry`/`geography` (PostGIS) | `Geo` (`Binary` + `geoarrow.wkb` + CRS)                               | Community extension. EWKB passed through; column CRS from typmod.                    |
+| `tsrange`/`int4range`/...        | `Range(RangeElement)` (`Struct{5 fields}` + `transferred.range`)      | Private extension. Bounds null when infinite; `empty` separates empty from SQL NULL. |
+| `hstore`, `ltree`, composites    | `Opaque` (`Binary` + `arrow.opaque`)                                  | Raw wire bytes + `WARN`.                                                             |
 
 ### Tech stack
 
-| Concern         | Choice                                                  | Reason                                                         |
-| --------------- | ------------------------------------------------------- | -------------------------------------------------------------- |
-| Core            | Rust                                                    | Performance, types, no GC.                                     |
-| Python binding  | PyO3 + maturin, `cp314`/`cp315` + `t` variants          | Standard for adoption; free-threaded included.                 |
-| Internal format | Apache Arrow (`arrow-rs`)                               | Zero-copy to BQ, Parquet, Polars.                              |
-| Async runtime   | Tokio                                                   | Required by most cloud SDKs.                                   |
-| Postgres        | `tokio-postgres` + binary `COPY`                        | `COPY` is the fastest extract path.                            |
-| BigQuery        | `google-cloud-bigquery` + `google-cloud-bigquery-v2`    | Storage Write direct, no Parquet/GCS staging. Google's own.    |
-| GCP auth        | `google-cloud-auth`                                     | ADC, service-account JSON, gcloud, workload identity.          |
-| Object storage  | `object_store` crate                                    | Unified S3/GCS/Azure API.                                      |
-| Parquet         | `parquet` (arrow-rs)                                    | Same family as Arrow. Audit gaps vs Polars.                    |
-| Errors          | `thiserror`, surfaced as `transferred.TransferredError` | One root exception, typed subclasses.                          |
-| Logging         | `log` bridged into Python `logging` by `pyo3-log`       | One config story for users.                                    |
-| License         | MIT                                                     | Liberal. Matches the rest of the analytical Python/Rust stack. |
+| Concern         | Choice                                                  | Reason                                                           |
+| --------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| Core            | Rust                                                    | Performance, types, no GC.                                       |
+| Python binding  | PyO3 + maturin, `cp314`/`cp315` + `t` variants          | Standard for adoption; free-threaded included.                   |
+| Internal format | Apache Arrow (`arrow-rs`)                               | Zero-copy to BQ, Parquet, Polars.                                |
+| Async runtime   | Tokio                                                   | Required by most cloud SDKs.                                     |
+| Postgres        | `tokio-postgres` + binary `COPY`                        | `COPY` is the fastest extract path.                              |
+| BigQuery        | `google-cloud-bigquery` + `google-cloud-bigquery-v2`    | Storage Write/Read direct, no Parquet/GCS staging. Google's own. |
+| GCP auth        | `google-cloud-auth`                                     | ADC, service-account JSON, gcloud, workload identity.            |
+| Object storage  | `object_store` crate                                    | Unified S3/GCS/Azure API.                                        |
+| Parquet         | `parquet` (arrow-rs)                                    | Same family as Arrow. Audit gaps vs Polars.                      |
+| Errors          | `thiserror`, surfaced as `transferred.TransferredError` | One root exception, typed subclasses.                            |
+| Logging         | `log` bridged into Python `logging` by `pyo3-log`       | One config story for users.                                      |
+| License         | MIT                                                     | Liberal. Matches the rest of the analytical Python/Rust stack.   |
 
 ### Known risks
 
-- **The BigQuery client is a preview.** Mitigation: `google-cloud-bigquery` is Google's own and moving weekly, which cuts both ways. Everything it touches sits in one module, and the Arrow bytes crossing to it are framed by us, so a breaking release is a local edit.
 - **Parquet feature gaps.** Mitigation: keep a running list of formats Polars failed on; verify each against `arrow-rs` before claiming coverage. Upstream patches if we have to.
-- **Schema drift between source and an existing destination.** Mitigation: the inferred schema is logged before the stream starts; destinations validate against it on write.
-- **Tricky types silently broken.** Mitigation: each destination refuses an Arrow type it cannot represent and names it, rather than coercing (see Type mapping); the registry replaces that per-connector matching later.
+- **Tricky types silently broken.** Mitigation: typed destinations match `ColumnType` without wildcards, refusing any type they cannot represent and naming all offending columns upfront rather than silently coercing.
 - **Free-threaded ecosystem maturity.** Mitigation: `transferred` itself only depends on PyO3 + arrow-rs across the FFI seam. Users on free-threaded Python are responsible for their own dependency stack.
 
 ## Strategy
