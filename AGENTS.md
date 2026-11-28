@@ -1,5 +1,6 @@
 # AGENTS.md
 
+Read before planning or editing:
 @./docs/design/DESIGN.md
 @./PLAN.md
 
@@ -67,4 +68,4 @@ Claiming a numeric library default (row group, batch size, timeout, CPU count)? 
 
 ## Task tracking
 
-`TaskCreate`/`TaskUpdate` for this session's subtasks only. Roadmap lives in PLAN.md.
+Session task list is for this session's subtasks only. Roadmap lives in PLAN.md.
