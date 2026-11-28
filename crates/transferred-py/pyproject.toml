@@ -46,7 +46,7 @@ dev = [
     "psutil>=7",
     "ruff>=0.15",
     "ty>=0.0.37",
-    "wemake-python-styleguide[mcp]>=1.8",
+    "wemake-python-styleguide[mcp]>=1.9",
 ]
 # Only `make coverage-python` measures Python line coverage. Kept out of `dev`.
 coverage = ["pytest-cov>=7.1"]
