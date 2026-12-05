@@ -5,7 +5,9 @@
 mod error;
 mod report;
 mod transfer;
+pub mod types;
 
+pub(crate) use arrow_schema::{DataType as ArrowType, Field as ArrowField};
 pub use error::{AnyError, Result, TransferredError};
 pub use report::RunReport;
 pub use transfer::{BatchStream, BoxedDestination, BoxedSource, Destination, Source, Transfer};
