@@ -59,6 +59,19 @@ impl EmptySourceError {
     }
 }
 
+/// Data type validation or conversion failed.
+#[pyclass(extends = TransferredError, module = "transferred._native", subclass, frozen)]
+pub(crate) struct DataTypeError;
+
+#[pymethods]
+impl DataTypeError {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(_args: &Bound<PyTuple>) -> PyClassInitializer<Self> {
+        PyClassInitializer::from(TransferredError).add_subclass(Self)
+    }
+}
+
 /// Destination write failed (permission denied, disk full, schema mismatch).
 #[pyclass(extends = TransferredError, module = "transferred._native", subclass, frozen)]
 pub(crate) struct DestinationError;
@@ -116,6 +129,7 @@ pub(crate) fn to_pyerr(err: CoreError) -> PyErr {
         CoreError::EmptySource => PyErr::new::<EmptySourceError, _>(err.to_string()),
         CoreError::Destination(cause) => PyErr::new::<DestinationError, _>(causes(&*cause)),
         CoreError::Arrow(cause) => PyErr::new::<ArrowError, _>(causes(&cause)),
+        CoreError::DataType(cause) => PyErr::new::<DataTypeError, _>(causes(&*cause)),
         CoreError::Io(cause) => PyErr::new::<IoError, _>(causes(&cause)),
     }
 }

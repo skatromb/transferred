@@ -26,6 +26,10 @@ pub enum TransferredError {
     #[error("empty source: produced no batches")]
     EmptySource,
 
+    /// Data type conversion or validation error.
+    #[error("data type error")]
+    DataType(#[source] AnyError),
+
     /// Underlying I/O failure (filesystem, network).
     #[error("io error")]
     #[expect(clippy::min_ident_chars, reason = "Error is generic over `io`")]
@@ -37,13 +41,18 @@ pub enum TransferredError {
 }
 
 impl TransferredError {
-    /// Constructs a [`TransferredError::Source`] from any error.
+    /// Constructs a `TransferredError::Source` from any error.
     pub fn in_source(err: impl Into<AnyError>) -> Self {
         Self::Source(err.into())
     }
 
-    /// Constructs a [`TransferredError::Destination`] from any message.
+    /// Constructs a `TransferredError::Destination` from any message.
     pub fn in_destination(err: impl Into<AnyError>) -> Self {
         Self::Destination(err.into())
+    }
+
+    /// Constructs a `TransferredError::DataType` from any error.
+    pub fn in_data_type(err: impl Into<AnyError>) -> Self {
+        Self::DataType(err.into())
     }
 }
