@@ -1296,12 +1296,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "humantime"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
-
-[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2189,7 +2183,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3902ad2ac8331c9df9985aeeb2f8b194fbbdae9d9ad5f00c33e9cf6aa1536a08"
 dependencies = [
  "bytes",
- "chrono",
  "fallible-iterator",
  "postgres-protocol",
  "uuid",
@@ -3404,7 +3397,6 @@ dependencies = [
  "arrow-schema",
  "async-trait",
  "bytes",
- "chrono",
  "dtor",
  "futures",
  "geoarrow-schema",
@@ -3431,7 +3423,6 @@ dependencies = [
  "async-trait",
  "futures",
  "humansize",
- "humantime",
  "pyo3",
  "pyo3-log",
  "thousands",

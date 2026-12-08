@@ -12,18 +12,19 @@ use arrow::array::{
     Int64Builder, IntervalMonthDayNanoBuilder, RecordBatch, StringBuilder, StructBuilder,
     TimestampMicrosecondBuilder, make_builder,
 };
-use arrow::datatypes::{DECIMAL128_MAX_PRECISION, Date32Type, IntervalMonthDayNano};
+use arrow::datatypes::{DECIMAL128_MAX_PRECISION, IntervalMonthDayNano};
 use arrow_schema::extension::{Json, Opaque, Uuid};
 use arrow_schema::{
     DataType as ArrowType, Field as ArrowField, IntervalUnit, Schema as ArrowSchema,
     SchemaRef as ArrowSchemaRef, TimeUnit,
 };
 use bytes::Bytes;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use geoarrow_schema::WkbType;
 use log::warn;
 use pg_interval::Interval as PgInterval;
-use postgres_protocol::types::{Range, RangeBound, range_from_sql};
+use postgres_protocol::types::{
+    Range, RangeBound, date_from_sql, range_from_sql, timestamp_from_sql,
+};
 use rust_decimal::Decimal;
 use tokio_postgres::Column as PgColumn;
 use tokio_postgres::types::{FromSql, Kind, Type as PgType};
@@ -33,7 +34,7 @@ use super::BATCH_ROWS;
 use super::copy_out::{Cell, Cells};
 use crate::geoarrow::{self, GEOGRAPHY, GEOMETRY};
 use crate::pg_range::PgRange;
-use crate::{NANOS_PER_MICRO, UUID_BYTES};
+use crate::{NANOS_PER_MICRO, PG_EPOCH_DAYS, PG_EPOCH_MICROS, UUID_BYTES};
 
 /// PG stores `timestamptz` as UTC; the original client offset is not retained.
 const UTC: &str = "UTC";
@@ -354,17 +355,11 @@ impl Decoding {
                     None => uuids.append_null(),
                 }
             }
-            Self::Date => cast::<Date32Builder>(builder)?.append_option(
-                decode::<NaiveDate>(&PgType::DATE, cell)?.map(Date32Type::from_naive_date),
-            ),
-            Self::Timestamp => cast::<TimestampMicrosecondBuilder>(builder)?.append_option(
-                decode::<NaiveDateTime>(&PgType::TIMESTAMP, cell)?
-                    .map(|timestamp| timestamp.and_utc().timestamp_micros()),
-            ),
-            Self::Timestamptz => cast::<TimestampMicrosecondBuilder>(builder)?.append_option(
-                decode::<DateTime<Utc>>(&PgType::TIMESTAMPTZ, cell)?
-                    .map(|timestamp| timestamp.timestamp_micros()),
-            ),
+            Self::Date => {
+                cast::<Date32Builder>(builder)?.append_option(cell.map(decode_date).transpose()?);
+            }
+            Self::Timestamp | Self::Timestamptz => cast::<TimestampMicrosecondBuilder>(builder)?
+                .append_option(cell.map(decode_timestamp).transpose()?),
             Self::Interval => cast::<IntervalMonthDayNanoBuilder>(builder)?.append_option(
                 decode(&PgType::INTERVAL, cell)?
                     .map(month_day_nano)
@@ -438,6 +433,34 @@ fn jsonb(bytes: &[u8]) -> Result<&[u8]> {
             "`jsonb` arrived in an encoding version other than {JSONB_VERSION}"
         ))),
     }
+}
+
+/// Decodes a Postgres binary `date` as days since the Unix epoch, rejecting `±infinity`.
+fn decode_date(bytes: &[u8]) -> Result<i32> {
+    let pg_days = date_from_sql(bytes).map_err(TransferredError::in_source)?;
+    if matches!(pg_days, i32::MIN | i32::MAX) {
+        return Err(TransferredError::in_source(
+            "Postgres `±infinity` date has no Arrow `Date32` representation",
+        ));
+    }
+
+    pg_days
+        .checked_add(PG_EPOCH_DAYS)
+        .ok_or_else(|| TransferredError::in_source("Postgres `date` overflows Arrow `Date32`"))
+}
+
+/// Decodes a Postgres binary timestamp as microseconds since the Unix epoch, rejecting `±infinity`.
+fn decode_timestamp(bytes: &[u8]) -> Result<i64> {
+    let pg_micros = timestamp_from_sql(bytes).map_err(TransferredError::in_source)?;
+    if matches!(pg_micros, i64::MIN | i64::MAX) {
+        return Err(TransferredError::in_source(
+            "Postgres `±infinity` timestamp has no Arrow `Timestamp` representation",
+        ));
+    }
+
+    pg_micros.checked_add(PG_EPOCH_MICROS).ok_or_else(|| {
+        TransferredError::in_source("Postgres timestamp overflows Arrow `Timestamp`")
+    })
 }
 
 /// PG counts interval time in microseconds; Arrow wants nanoseconds, which overflow past ~292 years.
@@ -697,5 +720,53 @@ mod tests {
     #[test]
     fn interval_rejects_micros_past_nanosecond_range() {
         assert!(month_day_nano(PgInterval::new(0, 0, i64::MAX)).is_err());
+    }
+
+    #[test]
+    fn decode_date_shifts_from_pg_to_unix_epoch() {
+        // 2024-01-15, 1969-07-20, 9999-12-31.
+        assert_eq!(decode_date(&8_780_i32.to_be_bytes()).unwrap(), 19_737);
+        assert_eq!(decode_date(&(-11_122_i32).to_be_bytes()).unwrap(), -165);
+        assert_eq!(
+            decode_date(&2_921_939_i32.to_be_bytes()).unwrap(),
+            2_932_896
+        );
+    }
+
+    #[test]
+    fn decode_date_rejects_infinity_and_overflow() {
+        assert!(decode_date(&i32::MIN.to_be_bytes()).is_err());
+        assert!(decode_date(&i32::MAX.to_be_bytes()).is_err());
+        assert!(decode_date(&(i32::MAX - 1).to_be_bytes()).is_err());
+        assert!(decode_date(&[]).is_err());
+    }
+
+    #[test]
+    fn decode_timestamp_shifts_from_pg_to_unix_epoch() {
+        // 2024-01-15 12:34:56.789012, 1969-07-20 20:17:40, 1969-12-31 23:59:59.5, 9999-12-31 23:59:59.999999.
+        assert_eq!(
+            decode_timestamp(&758_637_296_789_012_i64.to_be_bytes()).unwrap(),
+            1_705_322_096_789_012
+        );
+        assert_eq!(
+            decode_timestamp(&(-960_867_740_000_000_i64).to_be_bytes()).unwrap(),
+            -14_182_940_000_000
+        );
+        assert_eq!(
+            decode_timestamp(&(-946_684_800_500_000_i64).to_be_bytes()).unwrap(),
+            -500_000
+        );
+        assert_eq!(
+            decode_timestamp(&252_455_615_999_999_999_i64.to_be_bytes()).unwrap(),
+            253_402_300_799_999_999
+        );
+    }
+
+    #[test]
+    fn decode_timestamp_rejects_infinity_and_overflow() {
+        assert!(decode_timestamp(&i64::MIN.to_be_bytes()).is_err());
+        assert!(decode_timestamp(&i64::MAX.to_be_bytes()).is_err());
+        assert!(decode_timestamp(&(i64::MAX - 1).to_be_bytes()).is_err());
+        assert!(decode_timestamp(&[]).is_err());
     }
 }

@@ -10,23 +10,24 @@ use arrow::array::{
     Float32Array, Float64Array, Int16Array, Int32Array, Int64Array, IntervalMonthDayNanoArray,
     RecordBatch, StringArray, StructArray, TimestampMicrosecondArray,
 };
-use arrow::datatypes::{Date32Type, IntervalMonthDayNano};
+use arrow::datatypes::IntervalMonthDayNano;
 use arrow_schema::extension::{ExtensionType as _, Json, Uuid};
 use arrow_schema::{DataType as ArrowType, Field as ArrowField, IntervalUnit, SchemaRef, TimeUnit};
 use bytes::{BufMut as _, BytesMut};
-use chrono::{DateTime, NaiveDate, Utc};
 use geoarrow_schema::WkbType;
 use pg_interval::Interval as PgInterval;
 use postgres_protocol::IsNull as ProtocolIsNull;
 use postgres_protocol::escape::escape_identifier;
-use postgres_protocol::types::{RangeBound, empty_range_to_sql, range_to_sql};
+use postgres_protocol::types::{
+    RangeBound, date_to_sql, empty_range_to_sql, range_to_sql, timestamp_to_sql,
+};
 use rust_decimal::Decimal;
 use tokio_postgres::types::{IsNull, ToSql, Type as PgType};
 use transferred_core::{AnyError, Result, TransferredError};
 
 use crate::geoarrow::{self, GEOGRAPHY, GEOMETRY};
 use crate::pg_range::PgRange;
-use crate::{NANOS_PER_MICRO, NULL_FIELD, UUID_BYTES};
+use crate::{NANOS_PER_MICRO, NULL_FIELD, PG_EPOCH_DAYS, PG_EPOCH_MICROS, UUID_BYTES};
 
 /// Postgres column definitions + value encoders, mapped once from an Arrow schema.
 pub(crate) struct Encoder {
@@ -362,16 +363,15 @@ impl Encoding {
                 pg_uuid(cast::<FixedSizeBinaryArray>(array)?.value(row_num))?.to_sql(&pg_type, buf)
             }
             Self::Date => {
-                pg_date(cast::<Date32Array>(array)?.value(row_num))?.to_sql(&pg_type, buf)
+                date_to_sql(pg_date(cast::<Date32Array>(array)?.value(row_num))?, buf);
+                Ok(IsNull::No)
             }
-            Self::Timestamp => {
-                pg_timestamp(cast::<TimestampMicrosecondArray>(array)?.value(row_num))?
-                    .naive_utc()
-                    .to_sql(&pg_type, buf)
-            }
-            Self::Timestamptz => {
-                pg_timestamp(cast::<TimestampMicrosecondArray>(array)?.value(row_num))?
-                    .to_sql(&pg_type, buf)
+            Self::Timestamp | Self::Timestamptz => {
+                timestamp_to_sql(
+                    pg_timestamp(cast::<TimestampMicrosecondArray>(array)?.value(row_num))?,
+                    buf,
+                );
+                Ok(IsNull::No)
             }
             // `PgInterval` has an inherent `to_sql` rendering text, which shadows the trait's.
             Self::Interval => ToSql::to_sql(
@@ -483,18 +483,34 @@ fn pg_interval(interval: IntervalMonthDayNano) -> Result<PgInterval> {
     ))
 }
 
-/// Restates a count of days from the epoch as a date, as PG stores it.
-fn pg_date(days: i32) -> Result<NaiveDate> {
-    Date32Type::to_naive_date_opt(days).ok_or_else(|| {
-        TransferredError::in_destination(format!("`date` {days} days from epoch is out of range"))
-    })
+/// Shifts Unix-epoch days to Postgres's `2000-01-01` epoch, rejecting `±infinity` sentinels.
+fn pg_date(unix_days: i32) -> Result<i32> {
+    let pg_days = unix_days.checked_sub(PG_EPOCH_DAYS).ok_or_else(|| {
+        TransferredError::in_destination("Arrow `Date32` overflows Postgres `date`")
+    })?;
+
+    if matches!(pg_days, i32::MIN | i32::MAX) {
+        return Err(TransferredError::in_destination(
+            "Arrow `Date32` collides with Postgres `±infinity` sentinel",
+        ));
+    }
+
+    Ok(pg_days)
 }
 
-/// Restates a count of microseconds from the epoch as a UTC instant, as PG stores it.
-fn pg_timestamp(micros: i64) -> Result<DateTime<Utc>> {
-    DateTime::from_timestamp_micros(micros).ok_or_else(|| {
-        TransferredError::in_destination(format!("timestamp {micros}µs from epoch is out of range"))
-    })
+/// Shifts Unix-epoch microseconds to Postgres's `2000-01-01` epoch, rejecting `±infinity` sentinels.
+fn pg_timestamp(unix_micros: i64) -> Result<i64> {
+    let pg_micros = unix_micros.checked_sub(PG_EPOCH_MICROS).ok_or_else(|| {
+        TransferredError::in_destination("Arrow `Timestamp` overflows Postgres timestamp")
+    })?;
+
+    if matches!(pg_micros, i64::MIN | i64::MAX) {
+        return Err(TransferredError::in_destination(
+            "Arrow `Timestamp` collides with Postgres `±infinity` sentinel",
+        ));
+    }
+
+    Ok(pg_micros)
 }
 
 /// Reads 16 Arrow bytes as a uuid.
@@ -758,5 +774,43 @@ mod tests {
     #[test]
     fn pg_interval_rejects_sub_microsecond_precision() {
         assert!(pg_interval(IntervalMonthDayNano::new(0, 0, 1)).is_err());
+    }
+
+    #[test]
+    fn pg_date_shifts_from_unix_to_pg_epoch() {
+        // 2024-01-15, 1969-07-20, 9999-12-31.
+        assert_eq!(pg_date(19_737).unwrap(), 8_780);
+        assert_eq!(pg_date(-165).unwrap(), -11_122);
+        assert_eq!(pg_date(2_932_896).unwrap(), 2_921_939);
+    }
+
+    #[test]
+    fn pg_date_rejects_underflow_and_infinity_sentinel() {
+        assert!(pg_date(i32::MIN).is_err());
+        assert!(pg_date(i32::MIN + PG_EPOCH_DAYS).is_err());
+    }
+
+    #[test]
+    fn pg_timestamp_shifts_from_unix_to_pg_epoch() {
+        // 2024-01-15 12:34:56.789012, 1969-07-20 20:17:40, 1969-12-31 23:59:59.5, 9999-12-31 23:59:59.999999.
+        assert_eq!(
+            pg_timestamp(1_705_322_096_789_012).unwrap(),
+            758_637_296_789_012
+        );
+        assert_eq!(
+            pg_timestamp(-14_182_940_000_000).unwrap(),
+            -960_867_740_000_000
+        );
+        assert_eq!(pg_timestamp(-500_000).unwrap(), -946_684_800_500_000);
+        assert_eq!(
+            pg_timestamp(253_402_300_799_999_999).unwrap(),
+            252_455_615_999_999_999
+        );
+    }
+
+    #[test]
+    fn pg_timestamp_rejects_underflow_and_infinity_sentinel() {
+        assert!(pg_timestamp(i64::MIN).is_err());
+        assert!(pg_timestamp(i64::MIN + PG_EPOCH_MICROS).is_err());
     }
 }
