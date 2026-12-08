@@ -12,6 +12,12 @@ pub use destination::{PostgresDestination, STAGING_SUFFIX};
 pub use pg_range::PgRange;
 pub use source::PostgresSource;
 
+/// Days between Unix epoch (`1970-01-01`) and Postgres epoch (`2000-01-01`).
+const PG_EPOCH_DAYS: i32 = 10_957;
+
+/// Microseconds between Unix epoch (`1970-01-01`) and Postgres epoch (`2000-01-01`).
+const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
+
 /// PG counts sub-second time in microseconds; Arrow intervals count nanoseconds.
 const NANOS_PER_MICRO: i64 = 1_000;
 
