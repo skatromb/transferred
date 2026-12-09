@@ -32,6 +32,7 @@ log = "0.4"
 # easy-peasy: Nursery and pedantic
 nursery = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
 redundant_pub_crate = "allow"
 
 # easy-peasy: Cargo

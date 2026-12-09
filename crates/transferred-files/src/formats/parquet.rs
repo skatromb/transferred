@@ -42,7 +42,6 @@ pub struct Parquet {
 
 impl Parquet {
     /// Builds a Parquet codec.
-    #[must_use]
     pub const fn new(compression: Compression) -> Self {
         Self { compression }
     }

@@ -34,7 +34,6 @@ pub struct PostgresDestination {
 
 impl PostgresDestination {
     /// Constructs a `PostgresDestination`. No I/O performed.
-    #[must_use]
     pub const fn new(dsn: String, table: String) -> Self {
         Self { dsn, table }
     }

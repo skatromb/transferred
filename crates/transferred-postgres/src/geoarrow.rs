@@ -20,13 +20,11 @@ const UNCONSTRAINED_TYPMOD: i32 = -1;
 const UNKNOWN_SRID: i32 = 0;
 
 /// Tags geometry on a plane, as PG `geometry` measures it.
-#[must_use]
 pub fn planar(epsg: Option<i32>) -> WkbType {
     wkb(epsg, None)
 }
 
 /// Tags geometry on a globe, as PG `geography` measures it.
-#[must_use]
 pub fn spherical(epsg: Option<i32>) -> WkbType {
     wkb(epsg, Some(Edges::Spherical))
 }
@@ -39,14 +37,12 @@ fn wkb(epsg: Option<i32>, edges: Option<Edges>) -> WkbType {
 }
 
 /// Whether edges follow great circles, which is what separates `geography` from `geometry`.
-#[must_use]
 pub fn is_spherical(wkb: &WkbType) -> bool {
     wkb.metadata().edges() == Some(Edges::Spherical)
 }
 
 /// EPSG code the whole column shares, if it declares one — ignoring any coordinate system spelled
 /// another way, the ones Postgres could not be told about either.
-#[must_use]
 pub fn epsg(wkb: &WkbType) -> Option<i32> {
     let crs = wkb.metadata().crs();
 
