@@ -60,6 +60,10 @@ Throwaway Postgres: `imresamu/postgis`, the image the integration suite uses.
 
 Claiming a numeric library default (row group, batch size, timeout, CPU count)? Cite the source (file, doc URL, `help()`) in the same message. Never from memory.
 
+## Changelog
+
+For every user-facing change, add a concise bullet under `## Unreleased` in [CHANGELOG.md](./CHANGELOG.md) (create the heading above the latest version if missing). Skip internal/tooling changes.
+
 ## Git
 
 - Fixup for the last commit: `git commit --amend --no-edit && git push --force-with-lease`. No "fix CI"/"fix lint" commits. Never amend `main`.

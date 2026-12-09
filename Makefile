@@ -97,8 +97,8 @@ python-setup:
 # Lint + format Python sources. Auto-fixes locally; CI fails if anything changed.
 .PHONY: ruff
 ruff: python-setup
-	@$(PY) ruff format . ../../examples ../../perf
-	@$(PY) ruff check . ../../examples ../../perf
+	@$(PY) ruff format . ../../examples ../../perf ../../.github
+	@$(PY) ruff check . ../../examples ../../perf ../../.github
 	@if [ -n "$$CI" ]; then git diff --exit-code -- '*.py'; fi
 
 # Lint with wemake-python-styleguide. `WPS` rules only — see `.flake8`.
@@ -109,7 +109,7 @@ wps: python-setup
 # Type-check Python sources against the auto-generated `_native` stubs.
 .PHONY: ty
 ty: python-setup
-	@$(PY) ty check
+	@$(PY) ty check . ../../.github
 
 # Run pytest. Same entry point for local + CI.
 .PHONY: pytest
@@ -217,12 +217,14 @@ pre-release: check check-integration examples
 # Cut and push annotated tag `vX.Y.Z` matching the workspace version. `release.yml` rejects tags off main.
 .PHONY: release-tag
 release-tag:
+	@python3 .github/release_notes.py --check "v$(VERSION)"
 	@git tag -a "v$(VERSION)" -m "v$(VERSION)"
 	@git push origin "v$(VERSION)"
 
 # Move tag `vX.Y.Z` to the current commit. Use to re-cut a version that failed before publish.
 .PHONY: release-retag
 release-retag:
+	@python3 .github/release_notes.py --check "v$(VERSION)"
 	@git tag -fa "v$(VERSION)" -m "v$(VERSION)"
 	@git push -f origin "v$(VERSION)"
 
