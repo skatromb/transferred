@@ -43,7 +43,7 @@ Sync the whole README.md end to end with this version's surface:
 
 ## 3 — Bump
 
-Set `version` in the root `Cargo.toml` and tick `Deploy X.Y.Z` in `PLAN.md` if present, then `make bump-lock && make check`. Commit `bump version to X.Y.Z`.
+Rename `## Unreleased` to `## X.Y.Z` in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and tick `Deploy X.Y.Z` in `PLAN.md` if present, then `make bump-lock && make check`. Commit `bump version to X.Y.Z`.
 
 Stop: the user reviews the working tree before anything is committed. Then open a PR and ask to merge.
 
@@ -54,7 +54,7 @@ git checkout main && git pull
 make release-tag
 ```
 
-Triggers `release.yml`, whose `verify` job rejects a tag off `main` or not matching the `Cargo.toml` version. A fix needed before publishing: merge it, then `make release-retag`.
+Triggers `release.yml`, whose `verify` job rejects a tag off `main`, not matching the `Cargo.toml` version, or missing a non-empty `## X.Y.Z` section in `CHANGELOG.md`. After publishing, `github-release` creates the GitHub Release from `CHANGELOG.md` (if one registry fails after the other succeeds, create the GitHub Release manually with `gh release create`). A fix needed before publishing: merge it, then `make release-retag`.
 
 Ask the user to approve both environments in GH Actions:
 

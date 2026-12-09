@@ -30,6 +30,7 @@ iterable = ["transferred[arrow]"]
 
 [project.urls]
 Repository = "https://github.com/skatromb/transferred"
+Changelog = "https://github.com/skatromb/transferred/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 module-name = "transferred._native"
