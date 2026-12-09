@@ -10,17 +10,17 @@ Goal: one closed, self-contained type vocabulary in `transferred-core`, so a con
 
 **Scope:**
 
-- `transferred-core::types`: flat `ColumnType` enum (`Bool`, `Int(IntWidth)`, `Float(FloatWidth)`, `Decimal(Decimal)`, `Utf8`, `Binary`, `Date`, `Timestamp(TimeZone)`, `Interval`, `Json`, `Uuid`, `Geo(Geo)`, `Range(RangeElement)`, `Opaque(Opaque)`), grown only when a connector ships a new type. All fields nullable (`ColumnType::field(name)`).
-- `CanonicalSchema` for typed destinations: validates every column at once (reporting all incompatible columns in one error), logs `WARN` and unwraps unknown external Arrow extensions to their storage type, and losslessly casts non-canonical Arrow layouts (`Utf8View`, `LargeUtf8`, `BinaryView`, `LargeBinary`, untagged `FixedSizeBinary`, `UInt8..UInt64`, `Float16`, `Dictionary`, `RunEndEncoded`, `Second`/`Millisecond` timestamps) with `CastOptions { safe: false }`. Already-canonical batches return untouched.
-- Move `Geo` (`geoarrow.wkb`) and `Range` (`transferred.pg_range` → `transferred.range`) from `transferred-postgres` into `transferred-core`. `Range` owns `RangeElement`, row-wise `Range::append`, columnar `Range::from_half_open`, `RangeArray` reader, and `RangeElement::struct_fields` for destinations storing numeric ranges as structs.
-- Shared test corpus in `transferred-core`: canonical `RecordBatch`es covering every `ColumnType` variant and edge case (nulls, pre-1970 temporals, empty/unbounded/null ranges, planar/spherical geo with and without EPSG, opaque).
-- Retrofit `transferred-postgres` source and destination onto `ColumnType`, `CanonicalSchema`, `Range`, and `Geo`, collecting all schema errors per table instead of failing on the first column.
+- `transferred-core::types`: flat `ColumnType` enum (`Bool`, `Int8`, `Int16`, `Int32`, `Int64`, `Float32`, `Float64`, `Decimal(Decimal128)`, `Date`, `Timestamp(TimeZone)`, `Interval`, `Binary`, `Text`, `Json`, `Uuid`, `Geo(Geo)`, `Range(Range)`, `Opaque(Opaque)`), grown only when a connector ships a new type. All fields nullable (`ColumnType::field(name)`).
+- `types::Schema` for typed destinations: validates every column at once (reporting all incompatible columns in one error), logs `WARN` and unwraps unknown external Arrow extensions to their storage type, and losslessly casts non-canonical Arrow layouts (`Utf8View`, `LargeUtf8`, `BinaryView`, `LargeBinary`, untagged `FixedSizeBinary`, `UInt8..UInt64`, `Float16`, `Dictionary`, `RunEndEncoded`, `Second`/`Millisecond` timestamps) with `CastOptions { safe: false }`. Already-canonical batches return untouched.
+- Move `Geo` (`geoarrow.wkb`) and `Range` (`transferred.pg_range` → `transferred.range`) from `transferred-postgres` into `transferred-core`. `Range` carries `element: RangeElement` and `bounds: RangeBounds` (`HalfOpen` | `General`) and owns row-wise `Range::append`, `RangeArray` reader, and struct fields for destinations storing ranges as structs.
+- Shared `proptest` strategies in `transferred-core` (`proptest` feature) covering every `ColumnType` variant and edge case (nulls, pre-1970 temporals, empty/unbounded/null ranges, planar/spherical geo with and without EPSG, opaque).
+- Retrofit `transferred-postgres` source and destination onto `ColumnType`, `types::Schema`, `Range`, and `Geo`, collecting all schema errors per table instead of failing on the first column.
 
 **Tasks:**
 
-- [ ] `ColumnType`, `IntWidth`, `FloatWidth`, `Decimal`, `TimeZone`, `Geo`, `Opaque`, and `Range` (`transferred.range` + builders + `RangeArray`) in `transferred-core::types`.
-- [ ] `CanonicalSchema` layout normalization + multi-column error reporting in `transferred-core::types`.
-- [ ] Conformance test corpus in `transferred-core` + round-trip unit tests.
+- [ ] `ColumnType`, `Decimal128`, `TimeZone`, `Geo`, `Opaque`, and `Range` (`transferred.range` + builders + `RangeArray`) in `transferred-core::types`.
+- [ ] `types::Schema` layout normalization + multi-column error reporting in `transferred-core::types`.
+- [ ] Shared `proptest` strategies in `transferred-core` + round-trip unit tests.
 - [ ] Retrofit `transferred-postgres` onto `transferred-core::types`, deleting `transferred-postgres::{pg_range, geoarrow}`.
 
 ## 0.2.0 — BigQuery destination
@@ -33,9 +33,9 @@ Goal: atomic full load PG → BQ. Direct type mapping on `transferred-core::type
 - Client: the official `google-cloud-bigquery` 0.18 (GA), with `google-cloud-bigquery-v2` 1.0 for table and dataset metadata. It carries no `arrow` of its own to collide with ours, and the BQ source reads through the same crate.
 - Destination table-creation options bag (additive over the source-derived DDL): BQ `partition_by=`/`cluster_by=`, both set-at-create and cost-relevant. A PG `primary_key=` waits for incremental loads, which is the only thing that reads one.
 - Auth via `google-cloud-auth` (ADC, service-account JSON, gcloud, workload identity).
-- Direct `ColumnType` ↔ BQ mapping via `CanonicalSchema`: `GEOGRAPHY` exists only in WGS84 — `Geo` with `Epsg(4326)` (spherical, or planar without Z/M) maps to BQ `GEOGRAPHY`; missing CRS, non-4326 EPSG, or non-authority CRS (PROJJSON/WKT2) errors. Unsupported types error upfront across all columns, no tiered coercion.
-- `Range(Date | Timestamp(_))` maps to BQ `RANGE<DATE|DATETIME|TIMESTAMP>` (failing on `empty` or continuous bounds outside `[lower, upper)`); `Range(Int32 | Int64 | Decimal(_))` has no native BQ `RANGE` and lands explicitly as a 5-field `RECORD` struct via `RangeElement::struct_fields`.
-- Extend `ColumnType` with `Decimal::Bits256` (`BIGNUMERIC`), `Struct`, and `List` as their BQ mappings land.
+- Direct `ColumnType` ↔ BQ mapping via `types::Schema`: `GEOGRAPHY` exists only in WGS84 — `Geo` with `epsg: Some(4326)` (spherical, or planar without Z/M) maps to BQ `GEOGRAPHY`; missing CRS or non-4326 EPSG errors. Unsupported types error upfront across all columns, no tiered coercion.
+- `Range { element: Date | Timestamp(_), bounds: HalfOpen }` maps to native BQ `RANGE<DATE|DATETIME|TIMESTAMP>`; `General` ranges (from Postgres) and numeric ranges (`Int32` | `Int64` | `Decimal`) land as a 5-field `RECORD` struct so valid source rows never fail mid-load.
+- Extend `ColumnType` with `Decimal256` (`BIGNUMERIC`), `Struct`, and `List` as their BQ mappings land.
 - `Timestamp(TimeZone::Naive)` → BQ `DATETIME`, never `TIMESTAMP`. Both Arrow `None` and PG `timestamp` mean wall-clock without a zone, and `TIMESTAMP` is an instant, so reaching for it would invent a zone for the commonest column type in a PG schema. An instant needs the zone named, which nothing in the API can say yet.
 - `TableFieldSchema.timestamp_precision` lets a BQ column hold picoseconds, which no Arrow unit reaches. Reading one truncates to `Nanosecond`.
 
@@ -46,7 +46,7 @@ Goal: atomic full load PG → BQ. Direct type mapping on `transferred-core::type
 - [ ] Staging table through `TableService::insert_table`, no DDL. Arrays are `mode = REPEATED`, structs are `RECORD` plus nested `fields`, precision and scale are their own fields, and `partition_by`/`cluster_by` land as `TimePartitioning`/`Clustering`. The table name travels as data, so nothing here is spelled into SQL.
 - [ ] Swap and drop-staging as query jobs, located from the dataset through `DatasetService::get_dataset`. Both name a table inside SQL text, so `check_identifier` still guards them.
 - [ ] Auth. `google-cloud-auth` honours `GOOGLE_APPLICATION_CREDENTIALS` but has no `_JSON` twin, so CI reads the variable itself and builds the credential from the key with `service_account::Builder`.
-- [~] `ColumnType` ↔ BQ mapping via `CanonicalSchema` (exhaustive match, internal only). The schema comes from the source, so no BQ type is ever named in Python. So far: primitives, `JSON`, `NUMERIC` and `BIGNUMERIC`; remaining: `GEOGRAPHY`, `RANGE`, `uuid` and structs.
+- [~] `ColumnType` ↔ BQ mapping via `types::Schema` (exhaustive match, internal only). The schema comes from the source, so no BQ type is ever named in Python. So far: primitives, `JSON`, `NUMERIC` and `BIGNUMERIC`; remaining: `GEOGRAPHY`, `RANGE`, `uuid` and structs.
     - Type names are ours: `TableFieldSchema::type` is a bare `String` in the generated client, so nothing checks the spelling before the server does.
     - What BQ accepts from an Arrow batch was measured, not assumed: `Decimal128` matches a `NUMERIC` column and `Decimal256` a `BIGNUMERIC`, each refusing the other; `TIMESTAMP` and `DATETIME` take microseconds only, naming the unit when they refuse; `Int16` and `Float32` widen on their own.
     - Precision/scale are separate `TableFieldSchema` fields, `ARRAY` is `mode=REPEATED`, `STRUCT` carries `fields` — the type name says nothing about any of them.
@@ -103,7 +103,7 @@ match destination {
 ```
 
 - `Transfer` becomes `Transfer<D>`. The source stays `Box<dyn Source>`, having no report to type, so the parameter does not spread; `self: Box<Self>` drops back to `self`.
-- DESIGN's API surface and run-report contract follow, before 0.4 starts.
+- DESIGN's Python API and run-report contract follow, before 0.4 starts.
 
 ## Interlude — single-stream Source contract
 
@@ -112,7 +112,7 @@ Collapse `Source::stream_partitions` → one `BatchStream`; `Destination::write_
 - Partition identity leaves the contract: no destination reads it, and part-file splitting is better done by size on the destination than by whatever shape the source had.
 - Parallelism stays, but stops leaking: a source merges its parallel readers into the one stream (`select_all`, or spawned tasks feeding a bounded mpsc); a destination that wants parallel writes fans the stream out to a pool of writers over a bounded channel. Work-stealing beats partition-pinned writers on skew.
 - Batches are pointer-sized to move (`RecordBatch` is `Arc`s over buffers) and coarse (~MBs), so the merge point runs at ~10³ msg/s against a channel ceiling in the millions — never the bottleneck.
-- DESIGN follows: `Source`/`Destination` signatures, and the memory model's "no internal mpsc channels" narrows to the serial path — reader merges and writer pools use bounded channels, capacity counted into the memory bound.
+- DESIGN follows: `Source`/`Destination` signatures, and Architecture's "without internal queues" narrows to the serial path — reader merges and writer pools use bounded channels, capacity counted into the memory bound.
 
 ## 0.4 — S3 + GCS
 
@@ -139,7 +139,7 @@ Goal: BQ → PG into tables whose schema someone else owns (migrations, Rails). 
 
 - Existing target's schema wins: staging is `CREATE TABLE … (LIKE target INCLUDING ALL)`. An absent target is still created from the source.
 - Check before COPY: each source column exists in the target with a writable type. A target column the source lacks needs a default. Refuse otherwise, naming the column.
-- Encoder picked by (`ColumnType`, target column type): `Decimal::Bits256` → `numeric`, `List` → array, `Struct` → `json`/`jsonb`, `Geo` with `Epsg(4326)` → `geography(_, 4326)`.
+- Encoder picked by (`ColumnType`, target column type): `Decimal256` → `numeric`, `List` → array, `Struct` → `json`/`jsonb`, `Geo` with `epsg: Some(4326)` → `geography(_, 4326)`.
 - `mode="replace"` (default, atomic swap) and `mode="upsert"`: COPY into staging, then one `INSERT … SELECT … ON CONFLICT (pk) DO UPDATE` in one transaction. Key read from the target's primary key; none → refuse.
 - RDS IAM auth: caller puts the token in the DSN as password. Valid 15 min, checked at connect only.
 - `sslrootcert=` DSN parameter — pin a CA file instead of the platform store, for `verify-full` against RDS or Cloud SQL. Needs stripping the key before `tokio_postgres::Config` sees it.
