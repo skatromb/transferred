@@ -1,9 +1,28 @@
-"""Extract a version section from CHANGELOG.md."""
+"""Extract or validate a version section in CHANGELOG.md."""
 
+import argparse
 import sys
 from pathlib import Path
 
 CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", help="Release version or tag (e.g. v1.2.3)")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Validate the section exists and is non-empty without printing it",
+    )
+    args = parser.parse_args()
+
+    version = args.version.removeprefix("v")
+    lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
+    notes = extract_notes(lines, version)
+
+    if not args.check:
+        sys.stdout.write(f"{notes}\n")
 
 
 def extract_notes(lines: list[str], version: str) -> str:
@@ -24,9 +43,4 @@ def extract_notes(lines: list[str], version: str) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: release_notes.py <version>")
-
-    version = sys.argv[1].removeprefix("v")
-    lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
-    sys.stdout.write(f"{extract_notes(lines, version)}\n")
+    main()

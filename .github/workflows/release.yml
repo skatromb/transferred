@@ -37,7 +37,7 @@ jobs:
             || { echo "tag $tag != cargo $cargo_version"; exit 1; }
 
       - name: Check release notes
-        run: python3 .github/release_notes.py "$GITHUB_REF_NAME" > /dev/null
+        run: python3 .github/release_notes.py --check "$GITHUB_REF_NAME"
 
   cargo-publish:
     name: Publish Rust crates

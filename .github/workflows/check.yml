@@ -38,6 +38,7 @@ jobs:
               - *rust
               - 'examples/**'
               - 'perf/**'
+              - '.github/*.py'
 
   # The only required status check. The jobs below stay optional so the path filter can skip them.
   check-all:

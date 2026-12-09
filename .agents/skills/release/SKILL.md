@@ -54,7 +54,7 @@ git checkout main && git pull
 make release-tag
 ```
 
-Triggers `release.yml`, whose `verify` job rejects a tag off `main`, not matching the `Cargo.toml` version, or missing a non-empty `## X.Y.Z` section in `CHANGELOG.md`. After publishing, `github-release` creates the GitHub Release from `CHANGELOG.md` (if one registry fails after the other succeeds, create the GitHub Release manually with `gh release create`). A fix needed before publishing: merge it, then `make release-retag`.
+Triggers `release.yml`, whose `verify` job rejects a tag off `main`, not matching the `Cargo.toml` version, or missing a non-empty `## X.Y.Z` section in `CHANGELOG.md`. After publishing, `github-release` creates the GitHub Release from `CHANGELOG.md`. If a publish job fails, use Re-run failed jobs; if a code fix is needed after one registry already published, create the GitHub Release manually with `python3 .github/release_notes.py vX.Y.Z | gh release create vX.Y.Z --title vX.Y.Z --notes-file - --verify-tag`. A fix needed before publishing: add it to the bumped version section in `CHANGELOG.md`, merge it, then `make release-retag`.
 
 Ask the user to approve both environments in GH Actions:
 
