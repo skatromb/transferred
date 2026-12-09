@@ -37,7 +37,6 @@ pub struct Transfer {
 
 impl Transfer {
     /// Builds a transfer.
-    #[must_use]
     pub fn new(source: BoxedSource, destination: BoxedDestination) -> Self {
         Self {
             source,

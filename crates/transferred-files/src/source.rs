@@ -18,7 +18,6 @@ pub struct FilesSource {
 
 impl FilesSource {
     /// Builds a source. No I/O performed.
-    #[must_use]
     pub fn new(paths: GlobOrPaths, format: Arc<dyn FormatRead>) -> Self {
         Self { paths, format }
     }

@@ -24,7 +24,6 @@ pub struct PgRange;
 
 impl PgRange {
     /// Constructs typed `ArrowFields` for our Range representation in Arrow Struct.
-    #[must_use]
     pub fn fields(data_type: ArrowType) -> ArrowFields {
         vec![
             // A bound is null when it is infinite, which is not the whole range being SQL NULL.

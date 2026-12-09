@@ -25,7 +25,6 @@ pub struct PostgresSource {
 
 impl PostgresSource {
     /// Constructs a `PostgresSource`.
-    #[must_use]
     pub const fn new(dsn: String, table: String) -> Self {
         Self { dsn, table }
     }

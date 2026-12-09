@@ -46,7 +46,6 @@ impl Destination for FilesDestination {
 
 impl FilesDestination {
     /// Builds a destination. No I/O performed.
-    #[must_use]
     #[expect(
         clippy::fn_params_excessive_bools,
         reason = "It's Python's keyword only argument `single_file=`"
