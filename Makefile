@@ -218,14 +218,14 @@ pre-release: check check-integration examples
 .PHONY: release-tag
 release-tag:
 	@python3 .github/release_notes.py --check "v$(VERSION)"
-	@git tag -a "v$(VERSION)" -m "v$(VERSION)"
+	@python3 .github/release_notes.py "v$(VERSION)" | git tag -a "v$(VERSION)" --cleanup=verbatim -F -
 	@git push origin "v$(VERSION)"
 
 # Move tag `vX.Y.Z` to the current commit. Use to re-cut a version that failed before publish.
 .PHONY: release-retag
 release-retag:
 	@python3 .github/release_notes.py --check "v$(VERSION)"
-	@git tag -fa "v$(VERSION)" -m "v$(VERSION)"
+	@python3 .github/release_notes.py "v$(VERSION)" | git tag -fa "v$(VERSION)" --cleanup=verbatim -F -
 	@git push -f origin "v$(VERSION)"
 
 # Check validity of every examples/*.py against the current build. Needs Docker for Postgres.
