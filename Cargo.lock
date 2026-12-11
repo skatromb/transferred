@@ -3365,7 +3365,7 @@ dependencies = [
  "arrow-schema",
  "async-trait",
  "futures",
- "log",
+ "geoarrow-schema",
  "thiserror 2.0.21",
 ]
 
