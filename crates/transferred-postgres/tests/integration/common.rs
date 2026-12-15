@@ -12,7 +12,7 @@ use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use testcontainers_modules::testcontainers::{ContainerAsync, ContainerRequest, ImageExt as _};
 use tokio::sync::OnceCell;
-use transferred_core::{BoxedSource, Result, TransferredError};
+use transferred_core::{BoxedSource, TransferredError, TransferredResult};
 use transferred_postgres::PostgresSource;
 
 /// Ids of the containers this run started, for [`reap`] to remove.
@@ -125,7 +125,7 @@ pub(crate) async fn collect(source: BoxedSource) -> RecordBatch {
 }
 
 /// Drains every partition of `source` into one `RecordBatch`, handing back failures.
-pub(crate) async fn try_collect(source: BoxedSource) -> Result<RecordBatch> {
+pub(crate) async fn try_collect(source: BoxedSource) -> TransferredResult<RecordBatch> {
     let partitions = source.stream_partitions().await?;
 
     // `flatten` keeps partitions sequential, so row order stays deterministic.

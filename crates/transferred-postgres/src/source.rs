@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use futures::stream::TryChunksError;
 use futures::{StreamExt as _, TryStreamExt as _};
 use tokio_postgres::Client;
-use transferred_core::{BatchStream, Result, Source, TransferredError};
+use transferred_core::{BatchStream, Source, TransferredError, TransferredResult};
 
 use self::pg_to_arrow::Decoder;
 use crate::connection::connect;
@@ -32,7 +32,7 @@ impl PostgresSource {
 
 #[async_trait]
 impl Source for PostgresSource {
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         let client = connect(&self.dsn)
             .await
             .map_err(TransferredError::in_source)?;
@@ -43,7 +43,7 @@ impl Source for PostgresSource {
 }
 
 /// Streams `table` out over binary COPY, decoded into Arrow a batch at a time.
-async fn batches(client: &Client, table: &str) -> Result<BatchStream> {
+async fn batches(client: &Client, table: &str) -> TransferredResult<BatchStream> {
     let query = client
         .prepare(&format!("select * from {table}"))
         .await
@@ -68,7 +68,7 @@ async fn batches(client: &Client, table: &str) -> Result<BatchStream> {
 }
 
 /// The table's name as Postgres resolves and quotes it, so anything but a table fails here.
-async fn verified_table(client: &Client, table: &str) -> Result<String> {
+async fn verified_table(client: &Client, table: &str) -> TransferredResult<String> {
     Ok(client
         .query_one("SELECT $1::text::regclass::text", &[&table])
         .await

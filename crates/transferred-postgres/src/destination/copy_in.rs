@@ -6,7 +6,7 @@ use arrow::array::RecordBatch;
 use bytes::{BufMut as _, Bytes, BytesMut};
 use futures::SinkExt as _;
 use tokio_postgres::{Client, CopyInSink};
-use transferred_core::{Result, TransferredError};
+use transferred_core::{TransferredError, TransferredResult};
 
 use super::arrow_to_pg::Encoder;
 use crate::{COPY_HEADER, COPY_TRAILER};
@@ -25,7 +25,7 @@ pub(crate) struct CopyIn {
 
 impl CopyIn {
     /// Opens a COPY into `table`. The header goes out with the first chunk.
-    pub(crate) async fn open(client: &Client, table: &str) -> Result<Self> {
+    pub(crate) async fn open(client: &Client, table: &str) -> TransferredResult<Self> {
         let sink = client
             .copy_in(&format!("copy {table} from stdin (format binary)"))
             .await
@@ -46,7 +46,7 @@ impl CopyIn {
         &mut self,
         encoder: &Encoder,
         batch: &RecordBatch,
-    ) -> Result<()> {
+    ) -> TransferredResult<()> {
         encoder.check(batch)?;
 
         for row_num in 0..batch.num_rows() {
@@ -61,7 +61,7 @@ impl CopyIn {
     }
 
     /// Writes the trailer, closes the stream and returns the rows Postgres took.
-    pub(crate) async fn finish(mut self) -> Result<u64> {
+    pub(crate) async fn finish(mut self) -> TransferredResult<u64> {
         self.buf.put_i16(COPY_TRAILER);
         self.send().await?;
 
@@ -73,7 +73,7 @@ impl CopyIn {
     }
 
     /// Sends the buffered bytes and empties the buffer.
-    async fn send(&mut self) -> Result<()> {
+    async fn send(&mut self) -> TransferredResult<()> {
         self.sink
             .send(self.buf.split().freeze())
             .await

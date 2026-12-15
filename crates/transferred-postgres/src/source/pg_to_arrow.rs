@@ -28,7 +28,7 @@ use postgres_protocol::types::{
 use rust_decimal::Decimal;
 use tokio_postgres::Column as PgColumn;
 use tokio_postgres::types::{FromSql, Kind, Type as PgType};
-use transferred_core::{Result, TransferredError};
+use transferred_core::{TransferredError, TransferredResult};
 
 use super::BATCH_ROWS;
 use super::copy_out::{Cell, Cells};
@@ -65,16 +65,16 @@ pub(crate) struct Decoder {
 
 impl Decoder {
     /// Maps a prepared statement's columns onto Arrow columns. All fields nullable.
-    pub(crate) fn derive(columns: &[PgColumn]) -> Result<Self> {
+    pub(crate) fn derive(columns: &[PgColumn]) -> TransferredResult<Self> {
         let decoders = columns
             .iter()
             .map(ColumnDecoder::new)
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<TransferredResult<Vec<_>>>()?;
 
         let fields: Vec<ArrowField> = decoders
             .iter()
             .map(|decoder| decoder.decoding.field(&decoder.name))
-            .collect::<Result<_>>()?;
+            .collect::<TransferredResult<_>>()?;
 
         let schema = ArrowSchema::new(fields).into();
 
@@ -82,7 +82,7 @@ impl Decoder {
     }
 
     /// Decodes a batch row by row, so each row's bytes are read once, while still in cache.
-    pub(crate) fn decode(&mut self, rows: &[Bytes]) -> Result<RecordBatch> {
+    pub(crate) fn decode(&mut self, rows: &[Bytes]) -> TransferredResult<RecordBatch> {
         for row in rows {
             let mut cells = Cells::new(row, self.decoders.len())?;
             for decoder in &mut self.decoders {
@@ -109,7 +109,7 @@ struct ColumnDecoder {
 
 impl ColumnDecoder {
     /// Starts a column and its builder with corresponding `Decoding` for the schema field.
-    fn new(column: &PgColumn) -> Result<Self> {
+    fn new(column: &PgColumn) -> TransferredResult<Self> {
         let decoding = Decoding::new(column)?;
         let builder = decoding.builder();
 
@@ -121,7 +121,7 @@ impl ColumnDecoder {
     }
 
     /// Decodes one cell onto the end of the column.
-    fn append(&mut self, cell: Cell) -> Result<()> {
+    fn append(&mut self, cell: Cell) -> TransferredResult<()> {
         self.decoding
             .append(&mut *self.builder, cell)
             .map_err(|error| TransferredError::in_source(format!("column {}: {error}", self.name)))
@@ -165,7 +165,7 @@ enum Decoding {
 impl Decoding {
     /// Decides what Arrow column a Postgres column becomes.
     #[expect(clippy::too_many_lines, reason = "handles many types")]
-    fn new(column: &PgColumn) -> Result<Self> {
+    fn new(column: &PgColumn) -> TransferredResult<Self> {
         let (name, typmod, pg_type) = (column.name(), column.type_modifier(), column.type_());
         Ok(match *pg_type {
             PgType::BOOL => Self::Bool,
@@ -219,7 +219,7 @@ impl Decoding {
     }
 
     /// Decodes a `numeric` typmod into the `Decimal128` its values are restated at.
-    fn numeric(typmod: i32, name: &str) -> Result<Self> {
+    fn numeric(typmod: i32, name: &str) -> TransferredResult<Self> {
         if typmod == BARE_NUMERIC_TYPMOD {
             let (precision, scale) = BARE_NUMERIC;
             warn!(
@@ -234,7 +234,7 @@ impl Decoding {
     }
 
     /// Decodes the precision and scale a `numeric(p,s)` typmod packs, if `Decimal128` can hold them.
-    fn declared_numeric(typmod: i32) -> Result<Self> {
+    fn declared_numeric(typmod: i32) -> TransferredResult<Self> {
         // `numeric_typmod_precision`/`numeric_typmod_scale`, minus `VARHDRSZ`; the XOR sign-extends the
         // 11-bit scale, which PG 15+ allows to be negative.
         // https://github.com/postgres/postgres/blob/REL_17_10/src/backend/utils/adt/numeric.c#L925
@@ -266,7 +266,7 @@ impl Decoding {
 
     /// Arrow schema field for the column: nullable, tagged with its extension type if it has one.
     #[expect(clippy::too_many_lines, reason = "matches every column type")]
-    fn field(&self, name: &str) -> Result<ArrowField> {
+    fn field(&self, name: &str) -> TransferredResult<ArrowField> {
         let mut field = ArrowField::new(name, self.arrow_type(), true);
 
         match self {
@@ -318,7 +318,7 @@ impl Decoding {
 
     /// Decodes one cell from Postgres binary form onto `builder`; `None` is a NULL.
     #[expect(clippy::too_many_lines, reason = "handles many types")]
-    fn append(&self, builder: &mut dyn ArrayBuilder, cell: Cell) -> Result<()> {
+    fn append(&self, builder: &mut dyn ArrayBuilder, cell: Cell) -> TransferredResult<()> {
         match self {
             Self::Bool => {
                 cast::<BooleanBuilder>(builder)?.append_option(decode(&PgType::BOOL, cell)?);
@@ -378,7 +378,7 @@ impl Decoding {
 }
 
 /// Appends a range: both bounds through the element's own decoding, then the three tag bits.
-fn append_range(bounds: &Decoding, range: &mut StructBuilder, cell: Cell) -> Result<()> {
+fn append_range(bounds: &Decoding, range: &mut StructBuilder, cell: Cell) -> TransferredResult<()> {
     let parsed = cell
         .map(range_from_sql)
         .transpose()
@@ -416,17 +416,17 @@ const fn bound<'buf>(bound: &RangeBound<Cell<'buf>>) -> (Cell<'buf>, bool) {
 }
 
 /// Builder of one of a range's tag bits.
-fn tag(builder: &mut Box<dyn ArrayBuilder>) -> Result<&mut BooleanBuilder> {
+fn tag(builder: &mut Box<dyn ArrayBuilder>) -> TransferredResult<&mut BooleanBuilder> {
     cast::<BooleanBuilder>(&mut **builder)
 }
 
 /// Text as Postgres sends it: every text type, and `json`, arrives as its own UTF-8.
-fn utf8(bytes: &[u8]) -> Result<&str> {
+fn utf8(bytes: &[u8]) -> TransferredResult<&str> {
     str::from_utf8(bytes).map_err(TransferredError::in_source)
 }
 
 /// Strips the format version byte `jsonb` leads with, leaving the document text.
-fn jsonb(bytes: &[u8]) -> Result<&[u8]> {
+fn jsonb(bytes: &[u8]) -> TransferredResult<&[u8]> {
     match bytes.split_first() {
         Some((&JSONB_VERSION, text)) => Ok(text),
         _ => Err(TransferredError::in_source(format!(
@@ -436,7 +436,7 @@ fn jsonb(bytes: &[u8]) -> Result<&[u8]> {
 }
 
 /// Decodes a Postgres binary `date` as days since the Unix epoch, rejecting `±infinity`.
-fn decode_date(bytes: &[u8]) -> Result<i32> {
+fn decode_date(bytes: &[u8]) -> TransferredResult<i32> {
     let pg_days = date_from_sql(bytes).map_err(TransferredError::in_source)?;
     if matches!(pg_days, i32::MIN | i32::MAX) {
         return Err(TransferredError::in_source(
@@ -450,7 +450,7 @@ fn decode_date(bytes: &[u8]) -> Result<i32> {
 }
 
 /// Decodes a Postgres binary timestamp as microseconds since the Unix epoch, rejecting `±infinity`.
-fn decode_timestamp(bytes: &[u8]) -> Result<i64> {
+fn decode_timestamp(bytes: &[u8]) -> TransferredResult<i64> {
     let pg_micros = timestamp_from_sql(bytes).map_err(TransferredError::in_source)?;
     if matches!(pg_micros, i64::MIN | i64::MAX) {
         return Err(TransferredError::in_source(
@@ -464,7 +464,7 @@ fn decode_timestamp(bytes: &[u8]) -> Result<i64> {
 }
 
 /// PG counts interval time in microseconds; Arrow wants nanoseconds, which overflow past ~292 years.
-fn month_day_nano(interval: PgInterval) -> Result<IntervalMonthDayNano> {
+fn month_day_nano(interval: PgInterval) -> TransferredResult<IntervalMonthDayNano> {
     let nanos = interval
         .microseconds
         .checked_mul(NANOS_PER_MICRO)
@@ -482,7 +482,7 @@ fn month_day_nano(interval: PgInterval) -> Result<IntervalMonthDayNano> {
 }
 
 /// Restates a decimal as an integer count of `10^-scale` units, as Arrow `Decimal128` stores it.
-fn decimal_units(mut decimal: Decimal, scale: u8) -> Result<i128> {
+fn decimal_units(mut decimal: Decimal, scale: u8) -> TransferredResult<i128> {
     let places = u32::from(scale);
     decimal.rescale(places);
     if decimal.scale() != places {
@@ -498,14 +498,14 @@ fn decimal_units(mut decimal: Decimal, scale: u8) -> Result<i128> {
 fn decode<'buf, Postgres: FromSql<'buf>>(
     pg_type: &PgType,
     cell: Cell<'buf>,
-) -> Result<Option<Postgres>> {
+) -> TransferredResult<Option<Postgres>> {
     cell.map(|bytes| Postgres::from_sql(pg_type, bytes))
         .transpose()
         .map_err(TransferredError::in_source)
 }
 
 /// The concrete builder behind `builder`, which came off the column's own field.
-fn cast<Builder: ArrayBuilder>(builder: &mut dyn ArrayBuilder) -> Result<&mut Builder> {
+fn cast<Builder: ArrayBuilder>(builder: &mut dyn ArrayBuilder) -> TransferredResult<&mut Builder> {
     builder
         .as_any_mut()
         .downcast_mut::<Builder>()
@@ -535,7 +535,7 @@ mod tests {
     }
 
     /// Decodes one `int4range` value into the one-row struct its column lands in.
-    fn decode_range(bytes: Cell) -> Result<StructArray> {
+    fn decode_range(bytes: Cell) -> TransferredResult<StructArray> {
         let decoding = int4_range();
         let mut builder = make_builder(&decoding.arrow_type(), 1);
         decoding.append(&mut *builder, bytes)?;
@@ -621,7 +621,7 @@ mod tests {
     const U96_MAX: Decimal = Decimal::from_parts(u32::MAX, u32::MAX, u32::MAX, false, 0);
 
     /// Arrow type a `numeric` column declared with `typmod` lands in.
-    fn numeric_type(typmod: i32) -> Result<ArrowType> {
+    fn numeric_type(typmod: i32) -> TransferredResult<ArrowType> {
         Decoding::numeric(typmod, "amount").map(|decoding| decoding.arrow_type())
     }
 

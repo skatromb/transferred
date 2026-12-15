@@ -75,7 +75,7 @@ Transfer(
 ```
 
 - Single Rust process; Python module is a PyO3 extension.
-- `Source::stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>>` and `Destination::write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport>`. Consuming `Box<Self>` enforces single-shot use at compile time.
+- `Source::stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>>` and `Destination::write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> TransferredResult<RunReport>`. Consuming `Box<Self>` enforces single-shot use at compile time.
 - Async end-to-end on Tokio. Pulling `.next().await` provides natural backpressure without internal queues.
 - **Destinations vs formats.** Row-protocol destinations (`PostgresDestination`, `BigQueryDestination`) have no `format=` parameter. File destinations (`FilesDestination`, future `S3Destination` / `GCSDestination` as separate typed classes) take a `format=` codec defaulting to `Parquet()` — no extension sniffing and no byte-copy bypass of Arrow validation.
 - **`FilesDestination` output:** `path` is always a directory, written into a temp directory and swapped in via remove + rename (not strictly atomic if rename fails after removing the prior directory).

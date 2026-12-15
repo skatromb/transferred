@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures::{StreamExt as _, TryStreamExt as _, stream};
 use log::warn;
 use tokio_postgres::Client;
-use transferred_core::{BatchStream, Destination, Result, RunReport, TransferredError};
+use transferred_core::{BatchStream, Destination, RunReport, TransferredError, TransferredResult};
 
 use postgres_protocol::escape::escape_identifier;
 
@@ -41,7 +41,10 @@ impl PostgresDestination {
 
 #[async_trait]
 impl Destination for PostgresDestination {
-    async fn write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport> {
+    async fn write_partitions(
+        self: Box<Self>,
+        partitions: Vec<BatchStream>,
+    ) -> TransferredResult<RunReport> {
         let start = Instant::now();
         let client = connect(&self.dsn)
             .await
@@ -72,7 +75,7 @@ struct Loader {
 
 impl Loader {
     /// Splits `table` into identifier parts using PG's own parser, then requotes both names.
-    async fn new(client: Client, table: &str) -> Result<Self> {
+    async fn new(client: Client, table: &str) -> TransferredResult<Self> {
         let parts: Vec<String> = client
             .query_one("select parse_ident($1)", &[&table])
             .await
@@ -92,7 +95,7 @@ impl Loader {
     }
 
     /// Loads into staging and swaps it in, dropping staging if either step fails.
-    async fn replace(&mut self, partitions: Vec<BatchStream>) -> Result<u64> {
+    async fn replace(&mut self, partitions: Vec<BatchStream>) -> TransferredResult<u64> {
         let attempt = async {
             let rows = self.load(partitions).await?;
             self.swap().await?;
@@ -107,7 +110,7 @@ impl Loader {
     }
 
     /// Creates the staging table from the first batch's schema, then COPYs every batch into it.
-    async fn load(&self, partitions: Vec<BatchStream>) -> Result<u64> {
+    async fn load(&self, partitions: Vec<BatchStream>) -> TransferredResult<u64> {
         let mut batches = stream::iter(partitions).flatten().boxed();
         let Some(first) = batches.try_next().await? else {
             return Err(TransferredError::EmptySource);
@@ -120,7 +123,7 @@ impl Loader {
     }
 
     /// Streams every batch into the staging table through one COPY.
-    async fn copy(&self, encoder: &Encoder, mut batches: BatchStream) -> Result<u64> {
+    async fn copy(&self, encoder: &Encoder, mut batches: BatchStream) -> TransferredResult<u64> {
         let mut copy = CopyIn::open(&self.client, &self.staging).await?;
         while let Some(batch) = batches.try_next().await? {
             copy.write_batch(encoder, &batch).await?;
@@ -130,7 +133,7 @@ impl Loader {
     }
 
     /// Replaces the target with the staging table in one transaction, so the swap is all-or-nothing.
-    async fn swap(&mut self) -> Result<()> {
+    async fn swap(&mut self) -> TransferredResult<()> {
         let sql = self.swap_sql();
         let transaction = self
             .client
@@ -160,7 +163,7 @@ impl Loader {
     }
 
     /// Creates the staging table, replacing whatever an interrupted load left behind.
-    async fn create_staging(&self, declarations: &str) -> Result<()> {
+    async fn create_staging(&self, declarations: &str) -> TransferredResult<()> {
         self.client
             .batch_execute(&format!(
                 "drop table if exists {staging}; create table {staging} ({declarations})",
@@ -180,7 +183,7 @@ impl Loader {
 }
 
 /// Names the staging table for `name`, refusing one Postgres would truncate into its target.
-fn staging_name(name: &str) -> Result<String> {
+fn staging_name(name: &str) -> TransferredResult<String> {
     let staging = format!("{name}{STAGING_SUFFIX}");
     if staging.len() > MAX_IDENTIFIER_BYTES {
         return Err(TransferredError::in_destination(format!(

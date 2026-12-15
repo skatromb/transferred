@@ -9,7 +9,7 @@ use arrow::record_batch::RecordBatch;
 use async_trait::async_trait;
 use futures::Stream;
 use pyo3::prelude::*;
-use transferred_core::{BatchStream, Result, Source, TransferredError};
+use transferred_core::{BatchStream, Source, TransferredError, TransferredResult};
 
 use crate::transfer::PySource;
 
@@ -43,7 +43,7 @@ pub(crate) struct ArrowSource {
 
 #[async_trait]
 impl Source for ArrowSource {
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         let stream = ArrowReaderStream {
             reader: self.reader,
         };
@@ -57,7 +57,7 @@ struct ArrowReaderStream {
 }
 
 impl Stream for ArrowReaderStream {
-    type Item = Result<RecordBatch>;
+    type Item = TransferredResult<RecordBatch>;
 
     fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context) -> Poll<Option<Self::Item>> {
         let next = Python::attach(|_py| self.reader.next());

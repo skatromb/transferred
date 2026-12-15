@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures::{StreamExt as _, stream};
 use log::warn;
 use tokio::fs::{self, File};
-use transferred_core::{BatchStream, Destination, Result, RunReport, TransferredError};
+use transferred_core::{BatchStream, Destination, RunReport, TransferredError, TransferredResult};
 
 use crate::formats::FormatWrite;
 
@@ -25,12 +25,15 @@ pub struct FilesDestination {
 
 #[async_trait]
 impl Destination for FilesDestination {
-    async fn write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport> {
+    async fn write_partitions(
+        self: Box<Self>,
+        partitions: Vec<BatchStream>,
+    ) -> TransferredResult<RunReport> {
         let start = Instant::now();
         let tmp_dir = make_tmp(&self.path);
         fs::create_dir_all(&tmp_dir).await?;
 
-        let written: Result<_> = async {
+        let written: TransferredResult<_> = async {
             let written = self.write_files(&tmp_dir, partitions).await?;
             self.atomic_replace(&tmp_dir).await?;
             Ok(written)
@@ -78,7 +81,7 @@ impl FilesDestination {
         &self,
         tmp_dir: &Path,
         partitions: Vec<BatchStream>,
-    ) -> Result<Vec<Written>> {
+    ) -> TransferredResult<Vec<Written>> {
         let mut written = Vec::new();
         for stream in self.file_streams(partitions) {
             let mut batches = stream.peekable();
@@ -113,7 +116,7 @@ impl FilesDestination {
     }
 
     /// Atomically overwrites `path` dir with `tmp_dir`, removing any existing output first.
-    async fn atomic_replace(&self, tmp_dir: &Path) -> Result<()> {
+    async fn atomic_replace(&self, tmp_dir: &Path) -> TransferredResult<()> {
         if let Err(err) = fs::remove_dir_all(&self.path).await
             && err.kind() != ErrorKind::NotFound
         {
@@ -133,7 +136,7 @@ struct Written {
 }
 
 /// Sums up the files a run wrote: rows, bytes on disk, and their paths.
-async fn report(written: &[Written], start: Instant) -> Result<RunReport> {
+async fn report(written: &[Written], start: Instant) -> TransferredResult<RunReport> {
     let mut bytes_written: u64 = 0;
     for file in written {
         bytes_written = bytes_written.saturating_add(fs::metadata(&file.path).await?.len());

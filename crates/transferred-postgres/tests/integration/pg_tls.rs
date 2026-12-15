@@ -4,7 +4,7 @@ use arrow::array::AsArray as _;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt as _};
 use tokio::sync::OnceCell;
-use transferred_core::Result;
+use transferred_core::TransferredResult;
 use transferred_postgres::PostgresSource;
 
 use crate::common::{detail, dsn, start_pg_container, try_collect};
@@ -39,7 +39,7 @@ async fn start_tls_postgres(sslmode: &str) -> String {
 }
 
 /// Whether a source reading `dsn` ends up on an encrypted socket.
-async fn ssl_in_use(dsn: String) -> Result<bool> {
+async fn ssl_in_use(dsn: String) -> TransferredResult<bool> {
     let source = PostgresSource::new(dsn, SESSION_SSL_VIEW.to_owned());
     let batch = try_collect(Box::new(source)).await?;
 
