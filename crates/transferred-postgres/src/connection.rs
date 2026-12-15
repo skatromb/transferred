@@ -19,7 +19,7 @@ pub(crate) async fn connect(dsn: &str) -> Result<Client, AnyError> {
     let connector = if verify {
         verifying_connector()?
     } else {
-        encrypting_connector()
+        encrypting_connector()?
     };
     let (client, connection) = config.connect(connector).await?;
 
