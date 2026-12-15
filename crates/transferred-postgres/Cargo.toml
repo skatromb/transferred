@@ -22,8 +22,9 @@ tokio = { workspace = true }
 futures = { workspace = true }
 log = { workspace = true }
 tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
-tokio-postgres-rustls = { version = "0.14", features = ["native-certs", "ring"] }
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+tokio-postgres-rustls = "0.14"
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 postgres-protocol = "0.6"
 bytes = "1"
 geoarrow-schema = "0.10"

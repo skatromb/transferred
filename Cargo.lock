@@ -3187,7 +3187,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c2ad44aa0ae96db89c4742212ed41645b2f597311ff6e1945542a4d9fadc2fb"
 dependencies = [
  "rustls",
- "rustls-native-certs",
  "sha2",
  "tokio",
  "tokio-postgres",
@@ -3405,6 +3404,7 @@ dependencies = [
  "postgres-protocol",
  "rust_decimal",
  "rustls",
+ "rustls-native-certs",
  "tempfile",
  "testcontainers-modules",
  "tokio",
