@@ -4,7 +4,7 @@
 
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncSeek, AsyncWrite};
-use transferred_core::{BatchStream, Result};
+use transferred_core::{BatchStream, TransferredResult};
 
 pub(crate) mod parquet;
 
@@ -22,7 +22,7 @@ impl<Writer: AsyncWrite + Send + Unpin> FileWriter for Writer {}
 #[async_trait]
 pub trait FormatRead: Send + Sync {
     /// Reads one open file handle into a stream of Arrow batches.
-    async fn read(&self, reader: Box<dyn FileReader>) -> Result<BatchStream>;
+    async fn read(&self, reader: Box<dyn FileReader>) -> TransferredResult<BatchStream>;
 }
 
 /// Encodes Arrow batches into a file's bytes.
@@ -32,5 +32,9 @@ pub trait FormatWrite: Send + Sync {
     fn file_extension(&self) -> &'static str;
 
     /// Writes all batches into one open sink. Returns the row count written.
-    async fn write(&self, writer: Box<dyn FileWriter>, batches: BatchStream) -> Result<u64>;
+    async fn write(
+        &self,
+        writer: Box<dyn FileWriter>,
+        batches: BatchStream,
+    ) -> TransferredResult<u64>;
 }

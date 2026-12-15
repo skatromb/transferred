@@ -83,7 +83,7 @@ Runs once the BQ destination lands, while the API is still ours to change.
 // transferred-core, naming no destination
 pub trait Destination {
     type Written;
-    async fn write_partitions(self, partitions: Vec<BatchStream>) -> Result<RunReport<Self::Written>>;
+    async fn write_partitions(self, partitions: Vec<BatchStream>) -> TransferredResult<RunReport<Self::Written>>;
 }
 ```
 

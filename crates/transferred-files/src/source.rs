@@ -1,11 +1,10 @@
 use std::path::PathBuf;
-use std::result;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::{TryStreamExt as _, stream};
 use tokio::fs::File;
-use transferred_core::{BatchStream, Result, Source, TransferredError};
+use transferred_core::{BatchStream, Source, TransferredError, TransferredResult};
 
 use crate::formats::FormatRead;
 
@@ -26,7 +25,7 @@ impl FilesSource {
 #[async_trait]
 impl Source for FilesSource {
     /// One stream per file. Globs expanded here; empty results error.
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         let paths = self.paths.resolve()?;
         let format = self.format;
         Ok(paths
@@ -47,7 +46,7 @@ pub enum GlobOrPaths {
 
 impl GlobOrPaths {
     /// Resolves to concrete paths. Glob walks the filesystem; empty results error.
-    fn resolve(self) -> Result<Vec<PathBuf>> {
+    fn resolve(self) -> TransferredResult<Vec<PathBuf>> {
         let paths = match self {
             Self::Glob(pattern) => expand_glob(&pattern)?,
             Self::Paths(paths) if paths.is_empty() => {
@@ -69,12 +68,12 @@ impl GlobOrPaths {
 }
 
 /// Expands a glob pattern to matching paths. Empty matches error.
-fn expand_glob(pattern: &str) -> Result<Vec<PathBuf>> {
+fn expand_glob(pattern: &str) -> TransferredResult<Vec<PathBuf>> {
     let paths: Vec<PathBuf> = glob::glob(pattern)
         .map_err(|err| {
             TransferredError::in_source(format!("invalid glob pattern '{pattern}': {err}"))
         })?
-        .collect::<result::Result<Vec<_>, _>>()
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|err| TransferredError::in_source(format!("glob walk error: {err}")))?;
 
     if paths.is_empty() {
@@ -91,7 +90,10 @@ fn lazy_open_file(path: PathBuf, format: Arc<dyn FormatRead>) -> BatchStream {
     Box::pin(stream::once(open_file_stream(path, format)).try_flatten())
 }
 
-async fn open_file_stream(path: PathBuf, format: Arc<dyn FormatRead>) -> Result<BatchStream> {
+async fn open_file_stream(
+    path: PathBuf,
+    format: Arc<dyn FormatRead>,
+) -> TransferredResult<BatchStream> {
     let file = File::open(&path).await?;
     format.read(Box::new(file)).await
 }

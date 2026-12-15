@@ -21,7 +21,7 @@ use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use async_trait::async_trait;
 use futures::{TryStreamExt as _, stream};
 use tempfile::tempdir;
-use transferred_core::{BatchStream, Destination, Result, RunReport, Source, Transfer};
+use transferred_core::{BatchStream, Destination, RunReport, Source, Transfer, TransferredResult};
 use transferred_files::{Compression, FilesDestination, FilesSource, GlobOrPaths, Parquet};
 
 #[tokio::test]
@@ -211,7 +211,7 @@ struct MemorySource(Vec<RecordBatch>);
 
 #[async_trait]
 impl Source for MemorySource {
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         let stream = stream::iter(self.0.into_iter().map(Ok));
         Ok(vec![Box::pin(stream)])
     }
@@ -222,7 +222,10 @@ struct MemoryDestination(mpsc::Sender<RecordBatch>);
 
 #[async_trait]
 impl Destination for MemoryDestination {
-    async fn write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport> {
+    async fn write_partitions(
+        self: Box<Self>,
+        partitions: Vec<BatchStream>,
+    ) -> TransferredResult<RunReport> {
         let mut rows: u64 = 0;
         for mut partition in partitions {
             while let Some(batch) = partition.try_next().await? {

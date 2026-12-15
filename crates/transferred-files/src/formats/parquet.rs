@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use futures::{StreamExt as _, TryStreamExt as _, stream};
-use transferred_core::{BatchStream, Result, TransferredError};
+use transferred_core::{BatchStream, TransferredError, TransferredResult};
 // Leading `::` selects the extern `parquet` crate, not this `formats::parquet` module.
 use ::parquet::arrow::AsyncArrowWriter;
 use ::parquet::arrow::async_reader::ParquetRecordBatchStreamBuilder;
@@ -56,7 +56,7 @@ impl Parquet {
 
 #[async_trait]
 impl FormatRead for Parquet {
-    async fn read(&self, reader: Box<dyn FileReader>) -> Result<BatchStream> {
+    async fn read(&self, reader: Box<dyn FileReader>) -> TransferredResult<BatchStream> {
         let stream = ParquetRecordBatchStreamBuilder::new(reader)
             .await
             .map_err(|err| TransferredError::in_source(format!("parquet reader init: {err}")))?
@@ -75,7 +75,11 @@ impl FormatWrite for Parquet {
         "parquet"
     }
 
-    async fn write(&self, writer: Box<dyn FileWriter>, mut batches: BatchStream) -> Result<u64> {
+    async fn write(
+        &self,
+        writer: Box<dyn FileWriter>,
+        mut batches: BatchStream,
+    ) -> TransferredResult<u64> {
         let first = batches
             .try_next()
             .await?

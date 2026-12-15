@@ -3,7 +3,6 @@
 //! A schema maps once into `ColumnEncoder`s; every value writes itself through its `Encoding`.
 
 use std::any::type_name;
-use std::result;
 
 use arrow::array::{
     Array, BinaryArray, BooleanArray, Date32Array, Decimal128Array, FixedSizeBinaryArray,
@@ -23,7 +22,7 @@ use postgres_protocol::types::{
 };
 use rust_decimal::Decimal;
 use tokio_postgres::types::{IsNull, ToSql, Type as PgType};
-use transferred_core::{AnyError, Result, TransferredError};
+use transferred_core::{AnyError, TransferredError, TransferredResult};
 
 use crate::geoarrow::{self, GEOGRAPHY, GEOMETRY};
 use crate::pg_range::PgRange;
@@ -39,12 +38,12 @@ pub(crate) struct Encoder {
 
 impl Encoder {
     /// Maps an Arrow schema onto Postgres columns. All columns nullable.
-    pub(crate) fn new(schema: SchemaRef) -> Result<Self> {
+    pub(crate) fn new(schema: SchemaRef) -> TransferredResult<Self> {
         let columns = schema
             .fields()
             .iter()
             .map(|field| ColumnEncoder::new(field))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<TransferredResult<Vec<_>>>()?;
 
         let field_count = i16::try_from(columns.len()).map_err(|_err| {
             TransferredError::in_destination(format!(
@@ -72,7 +71,7 @@ impl Encoder {
     }
 
     /// Checks a batch against the mapped schema.
-    pub(crate) fn check(&self, batch: &RecordBatch) -> Result<()> {
+    pub(crate) fn check(&self, batch: &RecordBatch) -> TransferredResult<()> {
         // The table was created from the first batch, so a later partition may not fit it.
         if batch.schema().fields() != self.schema.fields() {
             return Err(TransferredError::in_destination(format!(
@@ -91,7 +90,7 @@ impl Encoder {
         batch: &RecordBatch,
         row_num: usize,
         buf: &mut BytesMut,
-    ) -> Result<()> {
+    ) -> TransferredResult<()> {
         buf.put_i16(self.field_count);
         for (column, array) in self.columns.iter().zip(batch.columns()) {
             column.write_field(array.as_ref(), row_num, buf)?;
@@ -109,7 +108,7 @@ struct ColumnEncoder {
 
 impl ColumnEncoder {
     /// Maps an Arrow field onto a Postgres column.
-    fn new(field: &ArrowField) -> Result<Self> {
+    fn new(field: &ArrowField) -> TransferredResult<Self> {
         Ok(Self {
             name: escape_identifier(field.name()),
             encoding: Encoding::new(field)?,
@@ -117,7 +116,12 @@ impl ColumnEncoder {
     }
 
     /// Appends value `row_num` of `array` as one COPY field: its length, then its bytes.
-    fn write_field(&self, array: &dyn Array, row_num: usize, buf: &mut BytesMut) -> Result<()> {
+    fn write_field(
+        &self,
+        array: &dyn Array,
+        row_num: usize,
+        buf: &mut BytesMut,
+    ) -> TransferredResult<()> {
         // The length is only known once the value is written, so leave a hole and come back.
         let start_at = buf.len();
         buf.put_i32(0);
@@ -142,7 +146,12 @@ impl ColumnEncoder {
     }
 
     /// Writes value `row_num` of `array`, or reports it null.
-    fn write(&self, array: &dyn Array, row_num: usize, buf: &mut BytesMut) -> Result<IsNull> {
+    fn write(
+        &self,
+        array: &dyn Array,
+        row_num: usize,
+        buf: &mut BytesMut,
+    ) -> TransferredResult<IsNull> {
         self.encoding.write(array, row_num, buf).map_err(|error| {
             TransferredError::in_destination(format!("column {}: {error}", self.name))
         })
@@ -180,7 +189,7 @@ enum Encoding {
 
 impl Encoding {
     /// Decides what a Postgres column an Arrow field becomes.
-    fn new(field: &ArrowField) -> Result<Self> {
+    fn new(field: &ArrowField) -> TransferredResult<Self> {
         Ok(match (field.data_type(), field.extension_type_name()) {
             // `json` stores the document verbatim; `jsonb` would reorder keys and drop whitespace.
             (ArrowType::Utf8, Some(Json::NAME)) => Self::Json,
@@ -202,7 +211,7 @@ impl Encoding {
         clippy::wildcard_enum_match_arm,
         reason = "every Arrow type not listed is refused"
     )]
-    fn plain(data_type: &ArrowType) -> Result<Self> {
+    fn plain(data_type: &ArrowType) -> TransferredResult<Self> {
         Ok(match data_type {
             ArrowType::Boolean => Self::Bool,
             ArrowType::Int16 => Self::Int2,
@@ -227,7 +236,7 @@ impl Encoding {
     }
 
     /// Decides for a range struct: its bounds' own encoding, wrapped in the range type over it.
-    fn range(data_type: &ArrowType) -> Result<Self> {
+    fn range(data_type: &ArrowType) -> TransferredResult<Self> {
         let bounds_type = PgRange::type_of(data_type).map_err(TransferredError::in_destination)?;
         let element = Self::plain(bounds_type)?;
 
@@ -238,7 +247,7 @@ impl Encoding {
     }
 
     /// Decides for a decimal, refusing a negative scale.
-    fn numeric(precision: u8, scale: i8) -> Result<Self> {
+    fn numeric(precision: u8, scale: i8) -> TransferredResult<Self> {
         Ok(Self::Numeric {
             precision,
             scale: u8::try_from(scale).map_err(|_err| {
@@ -296,7 +305,7 @@ impl Encoding {
 
     /// Picks the Postgres range over this element; a range outside these six is defined per database.
     #[expect(clippy::too_many_lines, reason = "matches every encoding")]
-    fn range_type(&self) -> Result<PgType> {
+    fn range_type(&self) -> TransferredResult<PgType> {
         Ok(match self {
             Self::Int4 => PgType::INT4_RANGE,
             Self::Int8 => PgType::INT8_RANGE,
@@ -325,7 +334,12 @@ impl Encoding {
 
     /// Writes one value in Postgres binary form; nulls stop here, before any downcast.
     #[expect(clippy::too_many_lines, reason = "handles many types")]
-    fn write(&self, array: &dyn Array, row_num: usize, buf: &mut BytesMut) -> Result<IsNull> {
+    fn write(
+        &self,
+        array: &dyn Array,
+        row_num: usize,
+        buf: &mut BytesMut,
+    ) -> TransferredResult<IsNull> {
         if array.is_null(row_num) {
             return Ok(IsNull::Yes);
         }
@@ -393,7 +407,7 @@ impl Encoding {
 }
 
 /// Downcasts an Arrow column; a mismatch is unreachable, as the encoding came from the same field.
-fn cast<Column: 'static>(array: &dyn Array) -> Result<&Column> {
+fn cast<Column: 'static>(array: &dyn Array) -> TransferredResult<&Column> {
     array.as_any().downcast_ref::<Column>().ok_or_else(|| {
         TransferredError::in_destination(format!("column is not a {}", type_name::<Column>()))
     })
@@ -405,7 +419,7 @@ fn write_range(
     ranges: &StructArray,
     row_num: usize,
     buf: &mut BytesMut,
-) -> Result<IsNull> {
+) -> TransferredResult<IsNull> {
     // In the order `PgRange::fields` declares them, as `PgRange::type_of` has already checked.
     let [lowers, uppers, lower_incs, upper_incs, empties] = ranges.columns() else {
         return Err(TransferredError::in_destination(format!(
@@ -431,10 +445,14 @@ fn write_range(
 }
 
 /// What `range_to_sql` wants back for each bound it has us write.
-type BoundResult = result::Result<RangeBound<ProtocolIsNull>, AnyError>;
+type BoundResult = Result<RangeBound<ProtocolIsNull>, AnyError>;
 
 /// Bound for a value just written; a null one is infinite, as Postgres allows no NULL bound.
-fn bound(written: Result<IsNull>, inclusive_flags: &dyn Array, row_num: usize) -> BoundResult {
+fn bound(
+    written: TransferredResult<IsNull>,
+    inclusive_flags: &dyn Array,
+    row_num: usize,
+) -> BoundResult {
     let inclusive = cast::<BooleanArray>(inclusive_flags)?.value(row_num);
     // The two `IsNull`s belong to different crates; only a bound we did write reaches the protocol's.
     Ok(match written? {
@@ -461,13 +479,13 @@ fn geo_sql_type(wkb: &WkbType) -> String {
 }
 
 /// Restates an Arrow count of `10^-scale` units as a decimal, as PG `numeric` carries it.
-fn pg_numeric(units: i128, scale: u8) -> Result<Decimal> {
+fn pg_numeric(units: i128, scale: u8) -> TransferredResult<Decimal> {
     Decimal::try_from_i128_with_scale(units, u32::from(scale))
         .map_err(TransferredError::in_destination)
 }
 
 /// PG counts interval time in microseconds, so anything finer than a microsecond has nowhere to go.
-fn pg_interval(interval: IntervalMonthDayNano) -> Result<PgInterval> {
+fn pg_interval(interval: IntervalMonthDayNano) -> TransferredResult<PgInterval> {
     if interval.nanoseconds % NANOS_PER_MICRO != 0 {
         return Err(TransferredError::in_destination(format!(
             "`interval` of {}ns is finer than the microsecond Postgres stores",
@@ -484,7 +502,7 @@ fn pg_interval(interval: IntervalMonthDayNano) -> Result<PgInterval> {
 }
 
 /// Shifts Unix-epoch days to Postgres's `2000-01-01` epoch, rejecting `±infinity` sentinels.
-fn pg_date(unix_days: i32) -> Result<i32> {
+fn pg_date(unix_days: i32) -> TransferredResult<i32> {
     let pg_days = unix_days.checked_sub(PG_EPOCH_DAYS).ok_or_else(|| {
         TransferredError::in_destination("Arrow `Date32` overflows Postgres `date`")
     })?;
@@ -499,7 +517,7 @@ fn pg_date(unix_days: i32) -> Result<i32> {
 }
 
 /// Shifts Unix-epoch microseconds to Postgres's `2000-01-01` epoch, rejecting `±infinity` sentinels.
-fn pg_timestamp(unix_micros: i64) -> Result<i64> {
+fn pg_timestamp(unix_micros: i64) -> TransferredResult<i64> {
     let pg_micros = unix_micros.checked_sub(PG_EPOCH_MICROS).ok_or_else(|| {
         TransferredError::in_destination("Arrow `Timestamp` overflows Postgres timestamp")
     })?;
@@ -514,7 +532,7 @@ fn pg_timestamp(unix_micros: i64) -> Result<i64> {
 }
 
 /// Reads 16 Arrow bytes as a uuid.
-fn pg_uuid(bytes: &[u8]) -> Result<uuid::Uuid> {
+fn pg_uuid(bytes: &[u8]) -> TransferredResult<uuid::Uuid> {
     uuid::Uuid::from_slice(bytes).map_err(TransferredError::in_destination)
 }
 
@@ -571,7 +589,7 @@ mod tests {
     }
 
     /// Writes the first row of a one-column batch, as the COPY stream would.
-    fn write_first(field: ArrowField, array: ArrayRef) -> Result<BytesMut> {
+    fn write_first(field: ArrowField, array: ArrayRef) -> TransferredResult<BytesMut> {
         let schema = Schema::new(vec![field]);
         let batch = RecordBatch::try_new(Arc::new(schema.clone()), vec![array])?;
         let mut buf = BytesMut::new();

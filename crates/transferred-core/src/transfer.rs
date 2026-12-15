@@ -2,17 +2,17 @@ use arrow::record_batch::RecordBatch;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 
-use crate::{RunReport, error::Result};
+use crate::{RunReport, TransferredResult};
 
 /// Boxed `Stream` of Arrow batches — one partition's data.
-pub type BatchStream = BoxStream<'static, Result<RecordBatch>>;
+pub type BatchStream = BoxStream<'static, TransferredResult<RecordBatch>>;
 
 /// A data source. Yields one or more partitions of Arrow batches.
 #[async_trait]
 pub trait Source: Send {
     /// Consumes the source and produces its partitions. Single-shot.
     /// Non-partitionable sources return a single-element `Vec`.
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>>;
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>>;
 }
 
 /// A destination. Writes batch partitions atomically and reports stats.
@@ -20,7 +20,10 @@ pub trait Source: Send {
 pub trait Destination: Send {
     /// Consumes the destination and writes the partitions. Single-shot.
     /// Schema is taken from the first batch each partition emits.
-    async fn write_partitions(self: Box<Self>, partitions: Vec<BatchStream>) -> Result<RunReport>;
+    async fn write_partitions(
+        self: Box<Self>,
+        partitions: Vec<BatchStream>,
+    ) -> TransferredResult<RunReport>;
 }
 
 /// Any `Source`, boxed so a `Transfer` can take it without knowing its type.
@@ -48,7 +51,7 @@ impl Transfer {
     ///
     /// # Errors
     /// Propagates any error from partition setup or write.
-    pub async fn run(self) -> Result<RunReport> {
+    pub async fn run(self) -> TransferredResult<RunReport> {
         let partitions = self.source.stream_partitions().await?;
         self.destination.write_partitions(partitions).await
     }
@@ -70,7 +73,7 @@ mod tests {
 
     #[async_trait]
     impl Source for Partitions {
-        async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+        async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
             Ok(self
                 .0
                 .into_iter()
@@ -88,7 +91,7 @@ mod tests {
 
     #[async_trait]
     impl Source for Failing {
-        async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+        async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
             Err(TransferredError::EmptySource)
         }
     }
@@ -101,7 +104,7 @@ mod tests {
         async fn write_partitions(
             self: Box<Self>,
             partitions: Vec<BatchStream>,
-        ) -> Result<RunReport> {
+        ) -> TransferredResult<RunReport> {
             let batches: Vec<RecordBatch> =
                 stream::iter(partitions).flatten().try_collect().await?;
             let rows: usize = batches.iter().map(RecordBatch::num_rows).sum();

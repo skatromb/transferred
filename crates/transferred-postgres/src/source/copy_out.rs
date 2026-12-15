@@ -3,7 +3,7 @@
 use bytes::{Buf as _, Bytes};
 use futures::{Stream, TryStreamExt as _, future};
 use tokio_postgres::CopyOutStream;
-use transferred_core::{Result, TransferredError};
+use transferred_core::{TransferredError, TransferredResult};
 
 use crate::{COPY_HEADER, COPY_TRAILER, NULL_FIELD};
 
@@ -11,7 +11,7 @@ use crate::{COPY_HEADER, COPY_TRAILER, NULL_FIELD};
 pub(crate) type Cell<'row> = Option<&'row [u8]>;
 
 /// Each row of a binary COPY as its own bytes, which Postgres sends one per message.
-pub(crate) fn rows(copy: CopyOutStream) -> impl Stream<Item = Result<Bytes>> {
+pub(crate) fn rows(copy: CopyOutStream) -> impl Stream<Item = TransferredResult<Bytes>> {
     copy.map_err(TransferredError::in_source)
         .try_filter_map(|message| future::ready(Ok(row(message))))
 }
@@ -31,7 +31,7 @@ pub(crate) struct Cells<'row>(&'row [u8]);
 
 impl<'row> Cells<'row> {
     /// Starts on a row, checking it holds a cell for each of `width` columns.
-    pub(crate) fn new(mut row: &'row [u8], width: usize) -> Result<Self> {
+    pub(crate) fn new(mut row: &'row [u8], width: usize) -> TransferredResult<Self> {
         let count = row.try_get_i16().map_err(TransferredError::in_source)?;
         if usize::try_from(count) != Ok(width) {
             return Err(TransferredError::in_source(format!(
@@ -43,7 +43,7 @@ impl<'row> Cells<'row> {
     }
 
     /// Takes the next cell off the row.
-    pub(crate) fn take(&mut self) -> Result<Cell<'row>> {
+    pub(crate) fn take(&mut self) -> TransferredResult<Cell<'row>> {
         let len = self.0.try_get_i32().map_err(TransferredError::in_source)?;
         if len == NULL_FIELD {
             return Ok(None);

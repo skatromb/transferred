@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema};
 use async_trait::async_trait;
 use futures::{StreamExt as _, stream};
 use transferred_core::{
-    BatchStream, BoxedSource, Result, RunReport, Source, Transfer, TransferredError,
+    BatchStream, BoxedSource, RunReport, Source, Transfer, TransferredError, TransferredResult,
 };
 use transferred_postgres::{PostgresDestination, PostgresSource, STAGING_SUFFIX};
 
@@ -18,7 +18,7 @@ use crate::common::{
 };
 
 /// Runs a transfer from `source` into `into`, handing back the result so failures stay assertable.
-async fn try_transfer(source: BoxedSource, into: &str) -> Result<RunReport> {
+async fn try_transfer(source: BoxedSource, into: &str) -> TransferredResult<RunReport> {
     Transfer::new(
         source,
         Box::new(PostgresDestination::new(
@@ -185,7 +185,7 @@ struct OneBatch(RecordBatch);
 
 #[async_trait]
 impl Source for OneBatch {
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         Ok(vec![stream::iter(vec![Ok(self.0)]).boxed()])
     }
 }
@@ -211,7 +211,7 @@ struct FailsAfterFirstBatch(RecordBatch);
 
 #[async_trait]
 impl Source for FailsAfterFirstBatch {
-    async fn stream_partitions(self: Box<Self>) -> Result<Vec<BatchStream>> {
+    async fn stream_partitions(self: Box<Self>) -> TransferredResult<Vec<BatchStream>> {
         let batches = vec![Ok(self.0), Err(TransferredError::in_source("source died"))];
         Ok(vec![stream::iter(batches).boxed()])
     }

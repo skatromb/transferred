@@ -6,6 +6,6 @@ mod error;
 mod report;
 mod transfer;
 
-pub use error::{AnyError, Result, TransferredError};
+pub use error::{AnyError, TransferredError, TransferredResult};
 pub use report::RunReport;
 pub use transfer::{BatchStream, BoxedDestination, BoxedSource, Destination, Source, Transfer};

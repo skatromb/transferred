@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tempfile::tempdir;
-use transferred_core::{Result, RunReport, Transfer, TransferredError};
+use transferred_core::{RunReport, Transfer, TransferredError, TransferredResult};
 use transferred_files::{Compression, FilesDestination, FilesSource, GlobOrPaths, Parquet};
 use transferred_postgres::PostgresSource;
 
 use crate::common::{assert_copied, collect, detail, read_table, start_seeded_postgres};
 
 /// Writes `table` to one Parquet file in `dir`, handing back the result so failures stay assertable.
-async fn try_parquet(table: &str, dir: &Path) -> Result<RunReport> {
+async fn try_parquet(table: &str, dir: &Path) -> TransferredResult<RunReport> {
     let source = PostgresSource::new(start_seeded_postgres().await, table.to_owned());
     Transfer::new(
         Box::new(source),
