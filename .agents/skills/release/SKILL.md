@@ -7,20 +7,20 @@ description: |
 
 # release — cut a `transferred` version
 
-CI publishes the crates to crates.io and the wheels to PyPI; this skill is the human work around it. Use `make` targets where they exist; otherwise do the step by hand or extend the Makefile.
+CI publishes the crates to crates.io and the wheels to PyPI; this skill is the human work around it. Use `just` recipes where they exist; otherwise do the step by hand or extend the justfile.
 
 ## Preconditions
 
 - The version's `PLAN.md` scope is `[x]`.
 - Every public source, destination or format added or changed has an `examples/*.py`.
-- `make pre-release` passes.
+- `just pre-release` passes.
 
 ## 1 — Try the API as a user
 
 Tests don't catch bad docstrings, awkward signatures or unclear errors.
 
 ```bash
-make python-dev-build
+just python-dev-build
 cd crates/transferred-py && uv run python
 ```
 
@@ -30,7 +30,7 @@ Exercise every public class added or changed:
 - Public classes importable from documented module paths
 - Error messages clear when wrong types are passed
 - `RunReport.__repr__` reads well
-- Every new public class has a committed `examples/*.py`; `make examples` passes
+- Every new public class has a committed `examples/*.py`; `just examples` passes
 
 ## 2 — Sync README
 
@@ -43,7 +43,7 @@ Sync the whole README.md end to end with this version's surface:
 
 ## 3 — Bump
 
-Rename `## Unreleased` to `## X.Y.Z` in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and tick `Deploy X.Y.Z` in `PLAN.md` if present, then `make bump-lock && make check`. Commit `bump version to X.Y.Z`.
+Rename `## Unreleased` to `## X.Y.Z` in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and tick `Deploy X.Y.Z` in `PLAN.md` if present, then `just bump-lock && just check`. Commit `bump version to X.Y.Z`.
 
 Stop: the user reviews the working tree before anything is committed. Then open a PR and ask to merge.
 
@@ -51,10 +51,10 @@ Stop: the user reviews the working tree before anything is committed. Then open 
 
 ```bash
 git checkout main && git pull
-make release-tag
+just release-tag
 ```
 
-Triggers `release.yml`, whose `verify` job rejects a tag off `main`, not matching the `Cargo.toml` version, or missing a non-empty `## X.Y.Z` section in `CHANGELOG.md`. After publishing, `github-release` creates the GitHub Release from `CHANGELOG.md`. If a publish job fails, use Re-run failed jobs; if a code fix is needed after one registry already published, create the GitHub Release manually with `python3 .github/release_notes.py vX.Y.Z | gh release create vX.Y.Z --title vX.Y.Z --notes-file - --verify-tag`. A fix needed before publishing: add it to the bumped version section in `CHANGELOG.md`, merge it, then `make release-tag FORCE=-f`.
+Triggers `release.yml`, whose `verify` job rejects a tag off `main`, not matching the `Cargo.toml` version, or missing a non-empty `## X.Y.Z` section in `CHANGELOG.md`. After publishing, `github-release` creates the GitHub Release from `CHANGELOG.md`. If a publish job fails, use Re-run failed jobs; if a code fix is needed after one registry already published, create the GitHub Release manually with `python3 .github/release_notes.py vX.Y.Z | gh release create vX.Y.Z --title vX.Y.Z --notes-file - --verify-tag`. A fix needed before publishing: add it to the bumped version section in `CHANGELOG.md`, merge it, then `just release-tag -f`.
 
 Ask the user to approve both environments in GH Actions:
 
@@ -91,7 +91,7 @@ Check:
 - `import transferred` works
 - A `Transfer(...).run()` exercising the new surface succeeds
 
-Restore dev install: `make python-dev-build`.
+Restore dev install: `just python-dev-build`.
 
 ## 6 — Verify pages
 

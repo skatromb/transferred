@@ -21,5 +21,8 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - name: make advisories
-        run: make advisories
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just advisories
+        run: just advisories

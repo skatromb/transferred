@@ -2,7 +2,7 @@
 
 Both `transferred` and `dlt` move a whole table between Postgres and files. This measures the two legs of that job separately — `Postgres → Parquet` and `Parquet → Postgres` — at 10M rows and 22 columns. `duckdb` is here as the engine to compete in performance to, even though it's more of an analytics/connector tool.
 
-Reproduce the timings with `make perf-full` and the type table with `make fidelity`. Every
+Reproduce the timings with `just perf-full` and the type table with `just fidelity`. Every
 number comes from `perf/` in this repo; how it was measured is at the bottom.
 
 ## Postgres → Parquet
@@ -115,7 +115,7 @@ faster than both.
   writes well.
 - **Nobody parallelises the Postgres side.** Every engine holds one backend and one `COPY`,
   polled through a leg with `pg_stat_activity`. Client-side differs: we are yet single-threaded, while duckdb's CPU peaks past 200% on its own decode and encode.
-- **The type table is not part of the timed suite.** `make fidelity` loads each engine's own
+- **The type table is not part of the timed suite.** `just fidelity` loads each engine's own
   dump into Postgres and reads the landed types with `format_type(atttypid, atttypmod)`;
   `information_schema` would report a bare `numeric` for a `numeric(12,4)` and credit
   everyone with a loss nobody makes. It answers the same at any scale, so run it small — and

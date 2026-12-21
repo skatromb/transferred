@@ -32,10 +32,12 @@ jobs:
               - 'Cargo.lock'
               - 'deny.toml'
               - 'rust-toolchain.toml'
-              - 'Makefile'
+              - 'justfile'
               - '.github/workflows/check.yml'
             python:
               - *rust
+              - 'ruff.toml'
+              - '.flake8'
               - 'examples/**'
               - 'perf/**'
               - '.github/*.py'
@@ -68,8 +70,11 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - name: make rust-check
-        run: make rust-check
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just rust-check
+        run: just rust-check
 
   rust-x86_64:
     name: Rust (x86_64)
@@ -85,8 +90,11 @@ jobs:
       - name: Install Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - name: make cargo-test
-        run: make cargo-test
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just cargo-test
+        run: just cargo-test
 
   python:
     name: Python
@@ -110,14 +118,17 @@ jobs:
       - name: Install Python 3.14 and 3.12
         run: uv python install 3.14 3.12
 
-      - name: make python-check
-        run: make python-check
+      - name: Install just
+        uses: extractions/setup-just@v4
 
-      - name: make stubs-check
-        run: make stubs-check
+      - name: just python-check
+        run: just python-check
 
-      - name: make pytest (oldest supported Python)
-        run: make pytest
+      - name: just stubs-check
+        run: just stubs-check
+
+      - name: just pytest (oldest supported Python)
+        run: just pytest
         env:
           UV_PYTHON: "3.12"
 
@@ -135,5 +146,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: make check-integration
-        run: make check-integration
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just check-integration
+        run: just check-integration

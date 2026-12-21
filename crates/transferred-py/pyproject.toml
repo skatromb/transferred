@@ -49,10 +49,10 @@ dev = [
     "ty>=0.0.37",
     "wemake-python-styleguide[mcp]>=1.9",
 ]
-# Only `make coverage-python` measures Python line coverage. Kept out of `dev`.
+# Only `just coverage-python` measures Python line coverage. Kept out of `dev`.
 coverage = ["pytest-cov>=7.1"]
 # Baselines the perf suite measures `transferred` against. Kept out of `dev`:
-# nothing but `make perf` needs a Postgres driver, a query engine and pandas.
+# nothing but `just perf` needs a Postgres driver, a query engine and pandas.
 perf = [
     "connectorx>=0.4.5",
     "dlt[filesystem,postgres,sql-database]>=1.30",
@@ -63,14 +63,3 @@ perf = [
 [tool.pytest.ini_options]
 addopts = "--doctest-modules"
 doctest_optionflags = "ELLIPSIS"
-
-[tool.ruff]
-extend-exclude = ["python/transferred/_native.pyi"]
-
-[tool.ruff.lint]
-preview = true
-explicit-preview-rules = true
-extend-select = ["ANN", "D100", "FBT", "PLC2701", "PT"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["ANN201"]

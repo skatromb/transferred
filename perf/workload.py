@@ -39,8 +39,8 @@ def measure[Output](thunk: Callable[[], Output]) -> tuple[Output, float]:
 def _refuse_debug_build() -> None:
     """Refuse to time a debug `transferred`, which is a different program.
 
-    `make python-setup` installs a debug extension over the release one
-    `make python-dev-build` leaves in the same place, so a `make check` between two
+    `just python-setup` installs a debug extension over the release one
+    `just python-dev-build` leaves in the same place, so a `just check` between two
     perf runs swaps the binary being measured with nothing to show it. Baselines
     that never import `transferred` are left alone, as is a released wheel — that
     is what `perf.versions` measures.
@@ -53,7 +53,7 @@ def _refuse_debug_build() -> None:
     # Stat signature, not contents: reading 11 MB here would land in the RSS the harness reports.
     if any(filecmp.cmp(loaded, built) for built in DEBUG_DIR.glob("lib_native.*")):
         sys.exit(
-            f"{loaded.name} is the debug build in {DEBUG_DIR}: run `make python-dev-build`"
+            f"{loaded.name} is the debug build in {DEBUG_DIR}: run `just python-dev-build`"
         )
 
 

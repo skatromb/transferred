@@ -1,0 +1,10 @@
+target-version = "py312"
+extend-exclude = ["crates/transferred-py/python/transferred/_native.pyi"]
+
+[lint]
+preview = true
+explicit-preview-rules = true
+extend-select = ["ANN", "D100", "FBT", "PLC2701", "PT"]
+
+[lint.per-file-ignores]
+"crates/transferred-py/tests/**" = ["ANN201"]

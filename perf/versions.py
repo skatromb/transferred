@@ -3,7 +3,7 @@
 A release claims a perf win; this is what checks it. Each version gets a venv holding
 that wheel from PyPI, and every leg runs under each of them in turn:
 
-    PERF_VERSIONS=0.1.1,0.1.2 make perf-versions
+    PERF_VERSIONS=0.1.1,0.1.2 just perf-versions
 
 Interleaved rather than one suite after another, for the reason `perf.run` is
 round-robin too: this machine drifts by half over an hour of load, so back-to-back
