@@ -7,7 +7,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
-      - 'Makefile'
+      - 'justfile'
       - '.github/workflows/coverage.yml'
 
 concurrency:
@@ -30,8 +30,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: make coverage-rust
-        run: make coverage-rust
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just coverage-rust
+        run: just coverage-rust
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
@@ -60,8 +63,11 @@ jobs:
       - name: Install Python 3.14
         run: uv python install 3.14
 
-      - name: make coverage-python
-        run: make coverage-python
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: just coverage-python
+        run: just coverage-python
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
