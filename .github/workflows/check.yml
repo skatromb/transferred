@@ -37,6 +37,7 @@ jobs:
             python:
               - *rust
               - 'ruff.toml'
+              - '.flake8'
               - 'examples/**'
               - 'perf/**'
               - '.github/*.py'
