@@ -13,6 +13,7 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
+# Every job below is a required status check on main; job-level skips pass.
 jobs:
   changes:
     name: Detect code changes
@@ -41,20 +42,6 @@ jobs:
               - 'examples/**'
               - 'perf/**'
               - '.github/*.py'
-
-  # The only required status check. The jobs below stay optional so the path filter can skip them.
-  check-all:
-    name: Check all
-    needs: [changes, rust, rust-x86_64, python, integration]
-    if: always()
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - name: Fail unless every check passed or skipped
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS"
-          jq -e 'all(.[].result; . == "success" or . == "skipped")' <<<"$NEEDS" >/dev/null
 
   rust:
     name: Rust (aarch64)
