@@ -51,7 +51,7 @@ Goal: atomic full load PG → BQ. Direct type mapping on `transferred-core::type
     - What BQ accepts from an Arrow batch was measured, not assumed: `Decimal128` matches a `NUMERIC` column and `Decimal256` a `BIGNUMERIC`, each refusing the other; `TIMESTAMP` and `DATETIME` take microseconds only, naming the unit when they refuse; `Int16` and `Float32` widen on their own.
     - Precision/scale are separate `TableFieldSchema` fields, `ARRAY` is `mode=REPEATED`, `STRUCT` carries `fields` — the type name says nothing about any of them.
     - PG `point` → `Struct{x, y}` of `Float64`. It arrives as `arrow.opaque` today, and has no CRS for `GEOGRAPHY`.
-- [~] BQ env-gated integration test — `make check-integration`, credentials via `make gcp-login`.
+- [~] BQ env-gated integration test — `just check-integration`, credentials via `just gcp-login`.
 
 ## 0.3 — Column allowlist
 

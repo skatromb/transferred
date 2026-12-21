@@ -3,7 +3,7 @@
 macOS only: `/usr/bin/sample` ships with the OS, so nothing needs installing. Rust symbols
 come out v0-mangled; `cargo install rustfilt` makes them readable.
 
-    make profile WORKLOAD=parquet_to_postgres
+    just profile parquet_to_postgres
 
 The workload runs `REPEATS` times in one process, sampled from the second run on, so imports
 and the cold first pass stay out of the numbers. Build release first — a debug build is a

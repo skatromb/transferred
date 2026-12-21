@@ -8,12 +8,12 @@ description: >
 # wemake-python-styleguide
 
 **Always** write Python code that will pass all rules from the [violations index](https://wemake-python-styleguide.readthedocs.io/en/latest/pages/usage/violations/index.html).
-Edit existing Python code until `make wps` reports nothing.
+Edit existing Python code until `just wps` reports nothing.
 Fix the code, not the config.
 
 ## Loop
 
-1. `make wps` — runs `flake8` against `.flake8`, which selects `WPS` + `E999` and
+1. `just wps` — runs `flake8` against `.flake8`, which selects `WPS` + `E999` and
    nothing else. Lint one file with
    `uv run --project crates/transferred-py --no-sync flake8 <path>`.
 2. For each violation, edit the code so its cause is gone — the message names the rule
@@ -30,4 +30,4 @@ Fix the code, not the config.
   one rule fires across many files and fixing each is wrong, propose a config change and wait.
 - Delete a `# noqa: WPS###` once `flake8 --disable-noqa` shows its code no longer fires.
 - Ruff owns formatting, imports and the pycodestyle/pyflakes overlap. A WPS fix that ruff
-  then reformats is fine; a WPS fix that fights `make ruff` is the wrong fix.
+  then reformats is fine; a WPS fix that fights `just ruff` is the wrong fix.

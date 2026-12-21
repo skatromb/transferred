@@ -27,7 +27,7 @@ swaps which version of a pair runs first on every other pass.
 
 def main() -> None:
     if not registry.WITH_DLT:
-        console.progress("dlt: skipped — `make perf-full` includes it")
+        console.progress("dlt: skipped — `just perf-full` includes it")
     disk.check_disk(ROW_NUM)
     server.up()
     server.seed(ROW_NUM)

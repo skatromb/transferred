@@ -7,9 +7,9 @@ of them makes.
 
 Scale-independent, so run it small:
 
-    PERF_ROW_NUM=100000 make fidelity
+    PERF_ROW_NUM=100000 just fidelity
 
-That rewrites the per-engine dumps at whatever `PERF_ROW_NUM` says, so the next `make
+That rewrites the per-engine dumps at whatever `PERF_ROW_NUM` says, so the next `just
 perf` rebuilds them at its own scale.
 """
 

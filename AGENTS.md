@@ -4,7 +4,7 @@ Read before planning or editing:
 @./docs/design/DESIGN.md
 @./PLAN.md
 
-Rules for AI agents in this repo. Dev commands: `./Makefile`. Record durable learnings here, not in agent memory.
+Rules for AI agents in this repo. Dev commands: `./justfile`. Record durable learnings here, not in agent memory.
 
 ## Code taste
 
@@ -44,11 +44,11 @@ Terse, for a working engineer. Link standards (SemVer, git, REST) instead of exp
 - Fix the root cause. No `#[allow]`, `# noqa`, `# type: ignore` in production code without a justification. `tests/`, `#[cfg(test)] mod tests` and `conftest.py` may use file-level allows.
 - Rust: clippy `pedantic` + `nursery` + `restriction` + stable rustc lints, thresholds in `clippy.toml`. Suppress with `#[expect(lint, reason = "…")]`, never `#[allow]`.
 - Name generic parameters for what they stand for (`Column`, not `T`); no lint checks it. Lifetimes have `single_char_lifetime_names`.
-- Python: ruff owns format, imports, pyflakes/pycodestyle; `make wps` (`.flake8`) owns `WPS`. The `wps` MCP server explains any `WPS###`.
+- Python: ruff owns format, imports, pyflakes/pycodestyle; `just wps` (`.flake8`) owns `WPS`. The `wps` MCP server explains any `WPS###`.
 
 ## Coverage
 
-- `make coverage-rust`, `make coverage-python`. Uploaded to Codecov (`rust`, `python` flags) on merge to `main` only.
+- `just coverage-rust`, `just coverage-python`. Uploaded to Codecov (`rust`, `python` flags) on merge to `main` only.
 - pytest covers Rust lines too, via `cargo-llvm-cov` `.profraw`. Stable toolchain: no `#[coverage(off)]`.
 - Keep the two reports separate: maturin and `cargo test` build different features, so one report compares counters against the wrong binary. Codecov merges them.
 
