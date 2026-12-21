@@ -103,11 +103,10 @@ python-setup:
 
 # Lint + format Python sources. Auto-fixes locally; CI fails if anything changed.
 [group('python')]
-[working-directory('crates/transferred-py')]
 ruff: python-setup
-    {{ py }} ruff format . ../../examples ../../perf ../../.github
-    {{ py }} ruff check . ../../examples ../../perf ../../.github
-    if [ -n "${CI:-}" ]; then git -C ../.. diff --exit-code -- '*.py'; fi
+    {{ py_root }} ruff format .
+    {{ py_root }} ruff check .
+    if [ -n "${CI:-}" ]; then git diff --exit-code -- '*.py'; fi
 
 # Lint with wemake-python-styleguide. `WPS` rules only — see `.flake8`.
 [group('python')]

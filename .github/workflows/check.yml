@@ -36,6 +36,7 @@ jobs:
               - '.github/workflows/check.yml'
             python:
               - *rust
+              - 'ruff.toml'
               - 'examples/**'
               - 'perf/**'
               - '.github/*.py'

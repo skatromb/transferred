@@ -63,14 +63,3 @@ perf = [
 [tool.pytest.ini_options]
 addopts = "--doctest-modules"
 doctest_optionflags = "ELLIPSIS"
-
-[tool.ruff]
-extend-exclude = ["python/transferred/_native.pyi"]
-
-[tool.ruff.lint]
-preview = true
-explicit-preview-rules = true
-extend-select = ["ANN", "D100", "FBT", "PLC2701", "PT"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["ANN201"]
