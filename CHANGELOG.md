@@ -9,6 +9,7 @@ All notable changes to transferred are documented in this file.
 - Move `Format` from `transferred.formats` to top-level `transferred` and subclass native PyO3 base classes directly ([#213](https://github.com/skatromb/transferred/pull/213), [#214](https://github.com/skatromb/transferred/pull/214))
 - Drop direct `chrono` and `humantime` dependencies; reject Postgres `±infinity` date and timestamp sentinels ([#285](https://github.com/skatromb/transferred/pull/285))
 - Rename `transferred_core::Result` to `TransferredResult` ([#295](https://github.com/skatromb/transferred/pull/295))
+- Fix type errors when passing `pa.Table` or `pa.RecordBatch` to `Transfer` with `pyarrow-stubs` 26 ([#303](https://github.com/skatromb/transferred/pull/303))
 
 ## 0.1.4
 
