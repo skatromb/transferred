@@ -38,7 +38,7 @@ integration = []
 
 [dev-dependencies]
 transferred-files = { workspace = true }
-testcontainers-modules = { version = "0.15.0", features = ["postgres"] }
+testcontainers-modules = { version = "0.16.0", features = ["postgres"] }
 tempfile = "3"
 dtor = "1"
 
